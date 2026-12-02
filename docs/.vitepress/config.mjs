@@ -1,9 +1,18 @@
 import { defineConfig } from "vitepress";
 import { withMermaid } from "vitepress-plugin-mermaid";
 
+function resolveVitePressBase(rawBase = process.env.VITEPRESS_BASE) {
+  const trimmed = rawBase?.trim();
+  if (!trimmed || trimmed === "/") {
+    return "/";
+  }
+  const withLeadingSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return withLeadingSlash.endsWith("/") ? withLeadingSlash : `${withLeadingSlash}/`;
+}
+
 export default withMermaid(
   defineConfig({
-    base: process.env.VITEPRESS_BASE || "/",
+    base: resolveVitePressBase(),
     title: "EchoLink",
     description:
       "Ultra-fast, beginner-friendly audio client for NodeLink and Lavalink with FairPlay, real-time DSP audio filters, and seamless Discord.js v14 integration.",
@@ -23,7 +32,8 @@ export default withMermaid(
             "Modern, server-agnostic audio client for Discord bots powered by NodeLink and Lavalink.",
         },
       ],
-      ["meta", { property: "og:image", content: "/logo.png" }],
+      ["meta", { property: "og:url", content: "https://echolink.js.org/" }],
+      ["meta", { property: "og:image", content: "https://echolink.js.org/logo.png" }],
     ],
 
     markdown: {
