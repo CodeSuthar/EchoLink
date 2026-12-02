@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Build, Lint, Typecheck & Test (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22, 24]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: pnpm
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint with Biome
+        run: pnpm run lint
+
+      - name: Typecheck source & tests
+        run: |
+          pnpm run typecheck
+          pnpm exec tsc -p tsconfig.test.json --noEmit
+
+      - name: Run unit & type tests
+        run: pnpm test
+
+      - name: Clean & build distribution
+        run: |
+          pnpm run clean
+          pnpm run build
+
+      - name: Verify build artifacts & package contents
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const required = [
+              "dist/index.mjs",
+              "dist/index.cjs",
+              "dist/index.d.ts",
+              "dist/index.d.cts",
+              "dist/index.mjs.map",
+              "dist/index.cjs.map",
+              "package.json",
+              "README.md",
+              "LICENSE",
+            ];
+            for (const file of required) {
+              if (!fs.existsSync(file) || fs.statSync(file).size === 0) {
+                throw new Error(`Missing or empty required file: ${file}`);
+              }
+            }
+          '
+          npm pack --dry-run --ignore-scripts
