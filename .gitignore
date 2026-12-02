@@ -1,0 +1,53 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Documentation build & generated artifacts
+docs/.vitepress/dist/
+docs/.vitepress/cache/
+
+# Test and Coverage
+coverage/
+.nyc_output/
+
+# Package tarballs
+*.tgz
+*.tar.gz
+
+# Temporary files & directories
+tmp/
+.tmp/
+*.tmp
+
+# Cache & Logs
+.turbo/
+.cache/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment, Credentials, and Secrets
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+
+# IDE and OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.sublime-project
+*.sublime-workspace

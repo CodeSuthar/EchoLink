@@ -1,0 +1,93 @@
+{
+  "name": "echolink.js",
+  "version": "1.0.0",
+  "description": "EchoLink is an ultra-fast, beginner-friendly audio client for NodeLink and Lavalink, built to make music in your Discord bot effortless from day one.",
+  "author": "Aditya Suthar <mail@codesuthar.is-a.dev> (https://github.com/CodeSuthar)",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CodeSuthar/EchoLink.git"
+  },
+  "homepage": "https://github.com/CodeSuthar/EchoLink#readme",
+  "bugs": {
+    "url": "https://github.com/CodeSuthar/EchoLink/issues"
+  },
+  "keywords": [
+    "discord",
+    "music",
+    "audio",
+    "nodelink",
+    "lavalink",
+    "echolink",
+    "discord-audio",
+    "discord-music-bot",
+    "audio-client",
+    "typescript"
+  ],
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "packageManager": "pnpm@12.11.2",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "lint": "biome check src tests",
+    "lint:fix": "biome check --write src tests",
+    "format": "biome format --write src tests",
+    "validate": "pnpm run typecheck && pnpm run lint && pnpm test && pnpm run build",
+    "docs:sync": "node scripts/sync-docs.js",
+    "docs:dev": "node scripts/sync-docs.js && vitepress dev docs",
+    "docs:build": "node scripts/sync-docs.js && vitepress build docs",
+    "docs:preview": "vitepress preview docs",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
+    "@types/node": "^22.10.1",
+    "@types/ws": "^8.5.13",
+    "@vitest/coverage-v8": "^2.1.8",
+    "markdown-it-mathjax3": "4.3.2",
+    "mermaid": "^12.4.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitepress": "^1.6.4",
+    "vitepress-plugin-mermaid": "^2.0.17",
+    "vitest": "^2.1.8"
+  }
+}

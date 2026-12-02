@@ -1,0 +1,249 @@
+/**
+ * EchoLink Brand Theme & Mermaid Integration Styling
+ *
+ * Visual identity inspired by Echo Echo (Ben 10):
+ * Electric Sonic Green (#00D26A), Clean Silver-White, Slate Grey, and Deep Onyx.
+ */
+
+:root {
+  --echolink-green: #00D26A;
+  --echolink-green-light: #22E680;
+  --echolink-green-dark: #00A854;
+  --echolink-green-soft: rgba(0, 210, 106, 0.12);
+  --echolink-green-glow: rgba(0, 210, 106, 0.25);
+
+  --vp-c-brand-1: #00D26A;
+  --vp-c-brand-2: #22E680;
+  --vp-c-brand-3: #00A854;
+  --vp-c-brand-soft: rgba(0, 210, 106, 0.14);
+}
+
+/* ==========================================================================
+   Footer & Brand Attribution Styling
+   ========================================================================== */
+
+.VPFooter .message a,
+.VPFooter .copyright a {
+  color: var(--echolink-green) !important;
+  font-weight: 600;
+  text-decoration: none;
+  transition: opacity 0.2s ease;
+}
+
+.VPFooter .message a:hover,
+.VPFooter .copyright a:hover {
+  text-decoration: underline;
+  opacity: 0.85;
+}
+
+.VPFooter .copyright span {
+  color: var(--echolink-green) !important;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Mermaid Diagrams Container
+   ========================================================================== */
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 1.5rem 0;
+  padding: 1.5rem;
+  background-color: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  overflow-x: auto;
+  min-height: 100px;
+  transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+
+.mermaid-svg-container {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.mermaid svg {
+  max-width: 100%;
+  height: auto;
+  font-family: var(--vp-font-family-base, inherit) !important;
+}
+
+/* Loading state */
+.mermaid-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--vp-c-text-2);
+  font-size: 0.875rem;
+  padding: 1.5rem;
+}
+
+.mermaid-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--vp-c-divider);
+  border-top-color: var(--echolink-green);
+  border-radius: 50%;
+  animation: mermaid-spin 0.75s linear infinite;
+}
+
+@keyframes mermaid-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mermaid-error {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--vp-c-warning-1, #eab308);
+  font-size: 0.875rem;
+  padding: 1rem;
+}
+
+/* ==========================================================================
+   Light Mode Styling
+   ========================================================================== */
+
+/* Text & Labels (SVG text + foreignObject HTML spans/divs) */
+html:not(.dark) .mermaid svg text,
+html:not(.dark) .mermaid svg tspan,
+html:not(.dark) .mermaid svg .nodeLabel,
+html:not(.dark) .mermaid svg .edgeLabel,
+html:not(.dark) .mermaid svg .labelText,
+html:not(.dark) .mermaid svg .loopText,
+html:not(.dark) .mermaid svg .messageText,
+html:not(.dark) .mermaid svg span,
+html:not(.dark) .mermaid svg div {
+  color: #0F172A !important;
+  fill: #0F172A !important;
+  font-family: var(--vp-font-family-base, inherit) !important;
+}
+
+/* Subgraphs / Clusters */
+html:not(.dark) .mermaid svg .cluster rect {
+  fill: #F8FAFC !important;
+  stroke: #86EFAC !important;
+}
+
+html:not(.dark) .mermaid svg .cluster text,
+html:not(.dark) .mermaid svg .cluster span {
+  color: #0F172A !important;
+  fill: #0F172A !important;
+  font-weight: 600 !important;
+}
+
+/* Edge Labels */
+html:not(.dark) .mermaid svg .edgeLabel {
+  background-color: #FFFFFF !important;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+html:not(.dark) .mermaid svg .edgeLabel rect {
+  fill: #FFFFFF !important;
+  stroke: #86EFAC !important;
+}
+
+html:not(.dark) .mermaid svg .edgeLabel text,
+html:not(.dark) .mermaid svg .edgeLabel tspan {
+  fill: #0F172A !important;
+  color: #0F172A !important;
+  font-weight: 500 !important;
+}
+
+/* Notes in Sequence Diagrams */
+html:not(.dark) .mermaid svg .noteText,
+html:not(.dark) .mermaid svg .noteText > tspan {
+  fill: #422006 !important;
+  color: #422006 !important;
+}
+
+/* ==========================================================================
+   Dark Mode Styling
+   ========================================================================== */
+
+/* Text & Labels (SVG text + foreignObject HTML spans/divs) */
+html.dark .mermaid svg text,
+html.dark .mermaid svg tspan,
+html.dark .mermaid svg .nodeLabel,
+html.dark .mermaid svg .edgeLabel,
+html.dark .mermaid svg .labelText,
+html.dark .mermaid svg .loopText,
+html.dark .mermaid svg .messageText,
+html.dark .mermaid svg span,
+html.dark .mermaid svg div {
+  color: #F1F5F9 !important;
+  fill: #F1F5F9 !important;
+  font-family: var(--vp-font-family-base, inherit) !important;
+}
+
+/* Subgraphs / Clusters */
+html.dark .mermaid svg .cluster rect {
+  fill: #071A11 !important;
+  stroke: rgba(0, 210, 106, 0.4) !important;
+}
+
+html.dark .mermaid svg .cluster text,
+html.dark .mermaid svg .cluster span {
+  color: #F1F5F9 !important;
+  fill: #F1F5F9 !important;
+  font-weight: 600 !important;
+}
+
+/* Edge Labels in Dark Mode */
+html.dark .mermaid svg .edgeLabel {
+  background-color: #071A11 !important;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+html.dark .mermaid svg .edgeLabel rect {
+  fill: #071A11 !important;
+  stroke: rgba(0, 210, 106, 0.4) !important;
+}
+
+html.dark .mermaid svg .edgeLabel text,
+html.dark .mermaid svg .edgeLabel tspan {
+  fill: #F1F5F9 !important;
+  color: #F1F5F9 !important;
+  font-weight: 500 !important;
+}
+
+/* Flowchart Arrow Paths */
+html.dark .mermaid svg .edgePath .path {
+  stroke: #00D26A !important;
+}
+
+html.dark .mermaid svg .arrowheadPath {
+  fill: #00D26A !important;
+  stroke: #00D26A !important;
+}
+
+/* Notes in Sequence Diagrams */
+html.dark .mermaid svg .noteText,
+html.dark .mermaid svg .noteText > tspan {
+  fill: #FEF08A !important;
+  color: #FEF08A !important;
+}
+
+/* ==========================================================================
+   Hero and Badge Custom Accents
+   ========================================================================== */
+
+.VPHero .name {
+  color: var(--vp-c-brand-1) !important;
+  background: -webkit-linear-gradient(120deg, #00D26A 30%, #22E680);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.VPBadge.tip {
+  border-color: rgba(0, 210, 106, 0.3);
+  color: #00D26A;
+  background-color: var(--echolink-green-soft);
+}
