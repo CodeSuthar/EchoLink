@@ -21,6 +21,7 @@ export default withMermaid(
     head: [
       ["link", { rel: "icon", href: "/favicon.png" }],
       ["link", { rel: "stylesheet", href: "https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css" }],
+      ["meta", { name: "google-site-verification", content: "9CbNlFEVWRHuV2VJ02gDhaoyebT0YBRfwnLIf5z2MWI" }],
       ["meta", { name: "theme-color", content: "#00D26A" }],
       ["meta", { property: "og:type", content: "website" }],
       ["meta", { property: "og:title", content: "EchoLink Documentation" }],
