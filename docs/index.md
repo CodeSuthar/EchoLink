@@ -85,7 +85,7 @@ features:
   <div style="width: 100%; max-width: 600px; text-align: left; background: var(--vp-code-block-bg); border-radius: 12px; border: 1px solid var(--vp-c-gutter); padding: 1.25rem 1.5rem; font-family: var(--vp-font-family-mono); font-size: 0.9rem;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; border-bottom: 1px solid var(--vp-c-gutter); padding-bottom: 0.5rem;">
       <span style="color: var(--vp-c-text-2); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">⚡ Quick Install (npm: echolink.js)</span>
-      <span style="color: #00D26A; font-size: 0.8rem; font-weight: 600;">v2.0.0</span>
+      <span style="color: #00D26A; font-size: 0.8rem; font-weight: 600;">v1.0.0</span>
     </div>
     <div style="color: var(--vp-c-text-1); line-height: 1.8;">
       <span style="color: #00D26A;">npm</span> install echolink.js discord.js<br />
