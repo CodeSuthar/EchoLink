@@ -34,11 +34,6 @@ EchoLink was built with straightforward engineering goals:
   </div>
 </div>
 
-The signature color palette directly reflects this sonic theme across both light and dark themes:
-- **Sonic Green (`#00D26A`)**: Primary accent, active buttons, links, and player controls.
-- **Pure White & Slate Silver (`#F8FAFC`, `#E2E8F0`)**: Clean body typography and light theme contrast.
-- **Deep Onyx & Carbon (`#0F172A`, `#1E293B`)**: Dark theme backgrounds and code container surfaces.
-
 ---
 
 ## 💡 Open Source Philosophy
