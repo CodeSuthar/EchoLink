@@ -13,11 +13,11 @@ EchoLink extends `TypedEmitter`, consolidating and dispatching events across the
 const { EchoLink } = require("echolink.js");
 
 echolink.on("trackStart", (player, track) => {
-  player.textChannel?.send(`🎶 Now playing **${track.title}**`);
+  client.channels.cache.get(player.textChannelId)?.send(`🎶 Now playing **${track.title}**`);
 });
 
 echolink.on("playerEmpty", (player) => {
-  player.textChannel?.send("⏸️ Voice channel is empty, playback paused.");
+  client.channels.cache.get(player.textChannelId)?.send("⏸️ Voice channel is empty, playback paused.");
 });
 ```
 
@@ -25,11 +25,13 @@ echolink.on("playerEmpty", (player) => {
 import type { Player, Track } from "echolink.js";
 
 echolink.on("trackStart", (player: Player, track: Track) => {
-  player.textChannel?.send(`🎶 Now playing **${track.title}**`);
+  const ch = player.textChannelId ? client.channels.cache.get(player.textChannelId) : null;
+  if (ch?.isTextBased()) ch.send(`🎶 Now playing **${track.title}**`);
 });
 
 echolink.on("playerEmpty", (player: Player) => {
-  player.textChannel?.send("⏸️ Voice channel is empty, playback paused.");
+  const ch = player.textChannelId ? client.channels.cache.get(player.textChannelId) : null;
+  if (ch?.isTextBased()) ch.send("⏸️ Voice channel is empty, playback paused.");
 });
 ```
 
@@ -437,12 +439,15 @@ echolink.on("trackStart", (player: Player, track: Track) => {
 :::
 
 ### `trackEnd`
-Fired when a track finishes playing, is skipped, or stops.
+Fired when a track finishes playing, is skipped, stops, or completes a native NodeLink transition (`"crossfading"` or `"gapless"`).
+
+> [!NOTE]
+> When `reason` is `"crossfading"` or `"gapless"`, NodeLink has already promoted the preloaded `nextTrack` into active playback. EchoLink automatically advances `player.queue` and emits `trackEnd` without issuing a duplicate `play()` request.
 
 ::: code-group
 ```javascript [JavaScript]
 echolink.on("trackEnd", (player, track, reason) => {
-  // reason: "finished" | "loadFailed" | "stopped" | "replaced" | "cleanup"
+  // reason: "finished" | "loadFailed" | "stopped" | "replaced" | "cleanup" | "crossfading" | "gapless"
   console.log(`Track ended: ${track?.info.title} (${reason})`);
 });
 ```
@@ -575,6 +580,28 @@ import type { Player, Filters } from "echolink.js";
 
 echolink.on("filtersUpdate", (player: Player, filters: Filters) => {
   console.log(`Updated active filters for guild ${player.guildId}:`, filters.enabled);
+});
+```
+:::
+
+### `effectsUpdate`
+Fired when Crossfade, Tape Up, or Tape Down configuration or runtime phase changes on a player.
+
+::: code-group
+```javascript [JavaScript]
+echolink.on("effectsUpdate", (player, effectsState) => {
+  console.log(
+    `[Effects] Guild ${player.guildId}: backend=${effectsState.backend}, phase=${effectsState.phase}`,
+  );
+});
+```
+```typescript [TypeScript]
+import type { Player, PlayerEffectsState } from "echolink.js";
+
+echolink.on("effectsUpdate", (player: Player, effectsState: PlayerEffectsState) => {
+  console.log(
+    `[Effects] Guild ${player.guildId}: backend=${effectsState.backend}, phase=${effectsState.phase}`,
+  );
 });
 ```
 :::

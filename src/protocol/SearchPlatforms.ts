@@ -1,9 +1,35 @@
 /**
- * EchoLink - Search Platforms and Protocol Aliases
+ * EchoLink - Search Platforms and Protocol Prefixes
  *
- * Provides bidirectional mapping between developer-friendly search platform names
- * and the specific protocol prefixes recognized by NodeLink and Lavalink servers.
+ * Maps user-friendly platform names and NodeLink's 23+ native search prefixes
+ * cleanly, supporting `:playlist:` type modifiers and unified search (`search:`).
  */
+
+export const NODELINK_REQUIRED_SEARCH_PREFIXES = [
+  "admsearch",
+  "amsearch",
+  "audiomack",
+  "bcsearch",
+  "bilibili",
+  "dzsearch",
+  "flowery",
+  "ftts",
+  "gaanasearch",
+  "gdsearch",
+  "gtts",
+  "jssearch",
+  "lfsearch",
+  "mcsearch",
+  "ncsearch",
+  "nicovideo",
+  "pdsearch",
+  "shsearch",
+  "speak",
+  "spsearch",
+  "szsearch",
+  "tdsearch",
+  "vksearch",
+] as const;
 
 export const DEFAULT_SEARCH_PLATFORMS: Record<string, string> = {
   // YouTube Music
@@ -43,6 +69,13 @@ export const DEFAULT_SEARCH_PLATFORMS: Record<string, string> = {
   musicapple: "amsearch",
   "music apple": "amsearch",
 
+  // Amazon Music
+  "amazon music": "azsearch",
+  amazon: "azsearch",
+  amazonmusic: "azsearch",
+  az: "azsearch",
+  azsearch: "azsearch",
+
   // Deezer
   deezer: "dzsearch",
   dz: "dzsearch",
@@ -60,6 +93,17 @@ export const DEFAULT_SEARCH_PLATFORMS: Record<string, string> = {
   jiosaavn: "jssearch",
   js: "jssearch",
   jssearch: "jssearch",
+
+  // Gaana
+  gaana: "gaanasearch",
+  gnsearch: "gaanasearch",
+  gaanasearch: "gaanasearch",
+
+  // Google Drive
+  "google drive": "gdsearch",
+  googledrive: "gdsearch",
+  gdrive: "gdsearch",
+  gdsearch: "gdsearch",
 
   // Bandcamp
   bandcamp: "bcsearch",
@@ -86,6 +130,20 @@ export const DEFAULT_SEARCH_PLATFORMS: Record<string, string> = {
   pd: "pdsearch",
   pdsearch: "pdsearch",
 
+  // Last.fm
+  lastfm: "lfsearch",
+  "last.fm": "lfsearch",
+  lfsearch: "lfsearch",
+
+  // Mixcloud
+  mixcloud: "mcsearch",
+  mcsearch: "mcsearch",
+
+  // Shazam
+  shazam: "szsearch",
+  shsearch: "shsearch",
+  szsearch: "szsearch",
+
   // Qobuz
   qobuz: "qbsearch",
   qb: "qbsearch",
@@ -102,15 +160,21 @@ export const DEFAULT_SEARCH_PLATFORMS: Record<string, string> = {
 
   // Nicovideo
   nicovideo: "nicovideo",
-  nvsearch: "nicovideo",
+  ncsearch: "ncsearch",
+  nvsearch: "ncsearch",
+
+  // Unified NodeLink Search
+  search: "search",
+  unified: "search",
 
   // TTS Engines (NodeLink & Lavalink plugins)
-  flowery: "ftts",
+  flowery: "flowery",
   flowerytts: "ftts",
   ftts: "ftts",
   "google-tts": "gtts",
   googletts: "gtts",
   gtts: "gtts",
+  speak: "speak",
   piper: "pipertts",
   pipertts: "pipertts",
 
@@ -119,25 +183,20 @@ export const DEFAULT_SEARCH_PLATFORMS: Record<string, string> = {
 };
 
 /**
- * Resolves a search query and optional search platform into a fully-qualified Lavalink/NodeLink identifier.
+ * Resolves a search query and optional platform/type modifier into a NodeLink/Lavalink identifier.
  *
- * Handles:
- * 1. Direct URLs (`https://...`, `http://...`) -> passed through untouched.
- * 2. Explicit or prefix aliases:
- *    - `youtubemusic:title` -> `ytmsearch:title`
- *    - `youtube:title` -> `ytsearch:title`
- *    - `spotify:title` -> `spsearch:title`
- *    - `ytmsearch:title` -> `ytmsearch:title`
- * 3. Fallback to `explicitSource || defaultPlatform || "ytsearch"`.
- *    - `"youtubemusic"` -> `"ytmsearch:title"`
- *    - `"youtube"` -> `"ytsearch:title"`
- *    - `"scsearch"` -> `"scsearch:title"`
+ * Examples:
+ * - `"https://..."` -> `"https://..."`
+ * - `("lofi", "soundcloud")` -> `"scsearch:lofi"`
+ * - `("lofi", "soundcloud", undefined, undefined, "playlist")` -> `"scsearch:playlist:lofi"`
+ * - `"scsearch:playlist:lofi"` -> `"scsearch:playlist:lofi"`
  */
 export function resolveSearchIdentifier(
   query: string,
   explicitSource?: string,
   defaultPlatform = "ytsearch",
   customPlatforms?: Record<string, string>,
+  typeModifier?: string,
 ): string {
   const trimmed = query.trim();
   if (/^https?:\/\//i.test(trimmed)) {
@@ -148,26 +207,30 @@ export function resolveSearchIdentifier(
     ? { ...DEFAULT_SEARCH_PLATFORMS, ...customPlatforms }
     : DEFAULT_SEARCH_PLATFORMS;
 
-  // Check if query starts with an existing prefix: `prefix:query`
-  const prefixMatch = trimmed.match(/^([a-z0-9-_ ]+):(.*)$/i);
+  const cleanType = typeModifier
+    ?.trim()
+    .replace(/^:+|:+$/g, "")
+    .toLowerCase();
+
+  // Preserve or normalize existing prefix in query (`prefix:rest` or `prefix:type:rest`)
+  const prefixMatch = trimmed.match(/^([a-z0-9-_. ]+):(.*)$/i);
   if (prefixMatch?.[1] && prefixMatch[2] !== undefined) {
     const rawPrefix = prefixMatch[1].toLowerCase().trim();
     const rest = prefixMatch[2].trim();
 
-    // If the prefix matches a known search platform alias (e.g. "youtubemusic", "youtube", "spotify")
     if (rawPrefix in platforms) {
       const resolvedPrefix = platforms[rawPrefix];
-      return `${resolvedPrefix}:${rest}`;
+      return cleanType && !rest.toLowerCase().startsWith(`${cleanType}:`)
+        ? `${resolvedPrefix}:${cleanType}:${rest}`
+        : `${resolvedPrefix}:${rest}`;
     }
 
-    // If it's already an explicit protocol/prefix (like custom NodeLink search alias), preserve it
     return trimmed;
   }
 
-  // No prefix in the query: resolve from explicitSource or defaultPlatform
   const rawPlatform = (explicitSource || defaultPlatform || "ytsearch").toLowerCase().trim();
   const cleanPlatform = rawPlatform.endsWith(":") ? rawPlatform.slice(0, -1) : rawPlatform;
   const targetPrefix = platforms[cleanPlatform] || cleanPlatform;
 
-  return `${targetPrefix}:${trimmed}`;
+  return cleanType ? `${targetPrefix}:${cleanType}:${trimmed}` : `${targetPrefix}:${trimmed}`;
 }

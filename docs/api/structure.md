@@ -53,8 +53,8 @@ class CustomPlayer extends Player {
 
 // 2. Extend the EchoLink class
 class CustomEchoLink extends EchoLink {
-  constructor(client, options) {
-    super(client, options);
+  constructor(options) {
+    super(options);
     console.log("[CustomEchoLink] Initialized with custom routing");
   }
 
@@ -67,7 +67,7 @@ module.exports = { CustomPlayer, CustomEchoLink };
 ```
 
 ```typescript [TypeScript]
-import { EchoLink, Player, Queue, type PlayOptions, type ManagerOptions } from "echolink.js";
+import { EchoLink, Player, Queue, type PlayOptions, type EchoLinkOptions } from "echolink.js";
 
 // 1. Extend the Player class
 export class CustomPlayer extends Player {
@@ -90,8 +90,8 @@ export class CustomPlayer extends Player {
 
 // 2. Extend the EchoLink class
 export class CustomEchoLink extends EchoLink<{ Player: typeof CustomPlayer }> {
-  constructor(client: any, options: ManagerOptions<{ Player: typeof CustomPlayer }>) {
-    super(client, options);
+  constructor(options: EchoLinkOptions<{ Player: typeof CustomPlayer }>) {
+    super(options);
     console.log("[CustomEchoLink] Initialized with custom routing");
   }
 
@@ -115,7 +115,7 @@ When instantiating `EchoLink`, pass your custom class into the `structures` conf
 const { EchoLink, Connectors } = require("echolink.js");
 const { CustomPlayer } = require("./CustomPlayer.js");
 
-const manager = new EchoLink(client, {
+const manager = new EchoLink({
   nodes: [
     {
       host: "localhost",

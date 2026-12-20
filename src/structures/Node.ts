@@ -1,8 +1,9 @@
 /**
- * EchoLink - Node
+ * EchoLink - Audio Node
  *
- * Represents an audio node instance (NodeLink or Lavalink).
- * Manages REST and WebSocket connections, auto-detection, and statistics.
+ * Represents a NodeLink or Lavalink v4 server connection.
+ * Manages REST and WebSocket transports, capability probing, session resuming,
+ * and native NodeLink metadata/stream lookups without any Discord client dependency.
  */
 
 import { CapabilityRegistry } from "../protocol/Capabilities.ts";
@@ -10,7 +11,7 @@ import { Rest } from "../protocol/Rest.ts";
 import { WebSocket } from "../protocol/WebSocket.ts";
 import type { IManager, INode, ITrack } from "../typings/contracts.ts";
 import type { NodeOptions } from "../typings/options.ts";
-import type { NodeInfo, NodeStats } from "../typings/protocol.ts";
+import type { ChapterItem, NodeInfo, NodeStats } from "../typings/protocol.ts";
 
 export class Node<TManager extends IManager = IManager> implements INode {
   public readonly manager: TManager;
@@ -28,6 +29,7 @@ export class Node<TManager extends IManager = IManager> implements INode {
   public stats: NodeStats | null = null;
   public info: NodeInfo | null = null;
   public connected = false;
+  public resumed = false;
 
   constructor(manager: IManager, options: NodeOptions) {
     this.manager = manager as TManager;
@@ -59,7 +61,7 @@ export class Node<TManager extends IManager = IManager> implements INode {
     return this.options.regions ?? [];
   }
 
-  /** Calculates weighted penalty score for least-load balancing */
+  /** Calculates weighted penalty score for least-load balancing. */
   public getPenalties(): number {
     if (!this.stats) return 0;
     const players = this.stats.playingPlayers ?? this.stats.players ?? 0;
@@ -70,110 +72,153 @@ export class Node<TManager extends IManager = IManager> implements INode {
     return players + cpu + deficit * 0.1 + nulled * 0.05;
   }
 
-  /** Connects the node via WebSocket */
-  public async connect(): Promise<void> {
-    const mgr = this.manager as unknown as {
-      clientUserId?: string | null;
-      client?: any;
-    };
-    const rawId =
-      mgr.clientUserId ??
-      mgr.client?.user?.id ??
-      mgr.client?.botId ??
-      mgr.client?.me?.id ??
-      (mgr.client?.id !== undefined && mgr.client?.id !== null ? String(mgr.client.id) : null);
-    this.socket.connect(rawId ? String(rawId) : undefined);
+  /** Connects the node WebSocket using the configured `manager.clientId` (or explicit `clientId`). */
+  public async connect(explicitClientId?: string): Promise<void> {
+    const userId = explicitClientId ?? this.manager.clientId;
+    if (!userId) {
+      throw new Error(
+        `EchoLink Node [${this.identifier}]: Cannot connect without a Discord bot clientId. Pass \`clientId\` in EchoLink options or call \`manager.init(clientId)\`.`,
+      );
+    }
+    this.socket.connect(userId);
   }
 
-  /** Disconnects the node */
+  /** Disconnects and tears down the node WebSocket connection. */
   public disconnect(code?: number, reason?: string): void {
     this.connected = false;
     this.sessionId = null;
     this.socket.disconnect(code, reason);
   }
 
-  /** Native NodeLink lyrics lookup */
+  /** NodeLink native lyrics lookup (`GET /v4/loadlyrics`). */
   public async loadLyrics(
     track: ITrack | string,
     lang?: string,
     source?: string,
   ): Promise<unknown> {
     const encoded = typeof track === "string" ? track : track.encoded;
-    let path = `/loadlyrics?encodedTrack=${encodeURIComponent(encoded)}`;
-    if (lang) path += `&lang=${encodeURIComponent(lang)}`;
-    if (source) path += `&source=${encodeURIComponent(source)}`;
-
-    const res = await this.rest.request(path, { method: "GET" });
+    const res = await this.rest.loadLyrics(encoded, lang, source);
     return res.data;
   }
 
-  /** Native NodeLink chapters lookup */
-  public async loadChapters(track: ITrack | string): Promise<unknown> {
+  /** NodeLink native chapter lookup (`GET /v4/loadchapters`). */
+  public async loadChapters(track: ITrack | string): Promise<ChapterItem[]> {
     const encoded = typeof track === "string" ? track : track.encoded;
-    const res = await this.rest.request(
-      `/loadchapters?encodedTrack=${encodeURIComponent(encoded)}`,
-      {
-        method: "GET",
-      },
-    );
+    const res = await this.rest.loadChapters(encoded);
+    return Array.isArray(res.data) ? res.data : [];
+  }
+
+  /** NodeLink native track meaning lookup (`GET /v4/meaning`). */
+  public async loadMeaning(track: ITrack | string, lang?: string): Promise<unknown> {
+    const encoded = typeof track === "string" ? track : track.encoded;
+    const res = await this.rest.loadMeaning(encoded, lang);
     return res.data;
+  }
+
+  /** NodeLink connection metrics (`GET /v4/connection`). */
+  public async getConnectionStatus(): Promise<unknown> {
+    const res = await this.rest.getConnectionStatus();
+    return res.data;
+  }
+
+  /** NodeLink Prometheus metrics (`GET /v4/metrics`). */
+  public async getMetrics(): Promise<string> {
+    const res = await this.rest.getMetrics();
+    return res.data;
+  }
+
+  /** NodeLink direct stream metadata (`GET /v4/trackstream`). */
+  public async getDirectStream(track: ITrack | string, itag?: number): Promise<unknown> {
+    const encoded = typeof track === "string" ? track : track.encoded;
+    const res = await this.rest.trackStream(encoded, itag);
+    return res.data;
+  }
+
+  /** NodeLink direct audio stream (`POST /v4/loadstream`). */
+  public async loadDirectStream(
+    track: ITrack | string,
+    options?: { volume?: number; position?: number; filters?: Record<string, unknown> },
+  ): Promise<Response> {
+    const encodedTrack = typeof track === "string" ? track : track.encoded;
+    return this.rest.loadStream({
+      encodedTrack,
+      volume: options?.volume,
+      position: options?.position,
+      filters: options?.filters,
+    });
   }
 
   private setupSocketListeners(): void {
-    this.socket.on("ready", async (sessionId: string) => {
+    const emit = (event: string, ...args: unknown[]) => {
+      (this.manager as unknown as { emit?: Function }).emit?.(event, ...args);
+    };
+
+    this.socket.on("ready", async (sessionId: string, resumed: boolean) => {
       this.sessionId = sessionId;
+      this.resumed = resumed;
       this.connected = true;
 
-      // Automatically probe node info & headers to discover NodeLink vs Lavalink
       try {
         const infoRes = await this.rest.getInfo();
         if (infoRes) {
           this.info = infoRes.data;
           this.capabilities.registerFromInfo(infoRes.data, infoRes.headers);
-
           if (this.isNodeLink) {
-            (this.manager as unknown as { emit: Function }).emit(
-              "debug",
-              `[EchoLink] NodeLink detected for node ${this.identifier}`,
-            );
+            emit("debug", `[EchoLink] NodeLink detected for node ${this.identifier}`);
           }
         }
       } catch (err) {
-        (this.manager as unknown as { emit: Function }).emit(
+        emit(
           "debug",
           `[EchoLink] Failed to fetch node info for ${this.identifier}: ${(err as Error).message}`,
         );
       }
 
-      (this.manager as unknown as { emit: Function }).emit("nodeConnect", this);
-      (this.manager as unknown as { emit: Function }).emit("nodeConnected", this);
-      (this.manager as unknown as { emit: Function }).emit("nodeReady", this);
+      const mgrOpts = (
+        this.manager as unknown as { options?: { autoResume?: boolean; resumeTimeout?: number } }
+      ).options;
+      if (mgrOpts?.autoResume) {
+        const timeoutSeconds = Math.max(1, Math.round((mgrOpts.resumeTimeout ?? 60000) / 1000));
+        await this.rest.updateSession(sessionId, true, timeoutSeconds).catch((err) => {
+          emit(
+            "debug",
+            `[EchoLink] Failed to enable session resuming on ${this.identifier}: ${(err as Error).message}`,
+          );
+        });
+      }
+
+      emit("nodeConnect", this);
+      emit("nodeReady", this, { resumed, sessionId });
+      if (resumed) {
+        emit("nodeResume", this);
+      }
+    });
+
+    this.socket.on("reconnecting", (attempt: number) => {
+      emit("nodeReconnect", this, attempt);
     });
 
     this.socket.on("message", (payload: Record<string, unknown>) => {
       if (payload.op === "stats") {
         this.stats = payload as unknown as NodeStats;
+        emit("nodeStats", this, this.stats);
       }
-      (this.manager as unknown as { emit: Function }).emit("nodeRaw", this, payload);
-      if (payload.op === "ready") {
-        (this.manager as unknown as { emit: Function }).emit("nodeReady", this, payload);
-      }
+      emit("nodeRaw", this, payload);
     });
 
     this.socket.on("close", (code: number, reason: string) => {
       this.connected = false;
       this.sessionId = null;
-      (this.manager as unknown as { emit: Function }).emit("nodeDisconnect", this, code, reason);
-      (this.manager as unknown as { emit: Function }).emit("nodeDisconnected", this, code, reason);
+      emit("nodeDisconnect", this, code, reason);
     });
 
     this.socket.on("error", (error: Error) => {
-      (this.manager as unknown as { emit: Function }).emit("nodeError", this, error);
-      (this.manager as unknown as { emit: Function }).emit("error", this, error);
+      emit("nodeError", this, error);
+      emit("error", this, error);
     });
 
     this.socket.on("debug", (msg: string) => {
-      (this.manager as unknown as { emit: Function }).emit("debug", `[${this.identifier}] ${msg}`);
+      emit("debug", `[${this.identifier}] ${msg}`);
     });
   }
 }

@@ -1,14 +1,14 @@
 /**
  * EchoLink - NodeManager
  *
- * Manages the cluster of audio nodes, configurable load-balancing strategies
- * (defaulting to Least-Load Balancing), and throttled failover player migration.
+ * Manages audio node registration (including custom Node subclasses via `options.structures`),
+ * weighted cluster selection strategies, and throttled failover migration.
  */
 
 import { Node } from "../structures/Node.ts";
 import type { IManager, INode } from "../typings/contracts.ts";
 import type {
-  ManagerOptions,
+  EchoLinkOptions,
   NodeOptions,
   NodeSelectionContext,
   NodeSelectionStrategy,
@@ -33,21 +33,18 @@ export class NodeManager {
 
   constructor(manager: IManager) {
     this.manager = manager;
-    // Throttled failover pool: max 5 concurrent migrations, 50ms backpressure delay
     this.migrationQueue = new ThrottledQueue({
       concurrency: 5,
       backpressureDelayMs: 50,
     });
   }
 
-  /**
-   * Active node selection strategy (defaults to `"leastLoad"`).
-   */
+  /** Active node selection strategy (defaults to `"leastLoad"`). */
   public get strategy(): NodeSelectionStrategy<Node> {
     if (this._strategyOverride !== undefined) {
       return this._strategyOverride;
     }
-    const mgrOpts = (this.manager as { options?: ManagerOptions }).options;
+    const mgrOpts = (this.manager as { options?: EchoLinkOptions }).options;
     return (
       (mgrOpts?.nodeSelectionStrategy as NodeSelectionStrategy<Node> | undefined) ??
       (mgrOpts?.nodeOptions?.selectionStrategy as NodeSelectionStrategy<Node> | undefined) ??
@@ -55,54 +52,55 @@ export class NodeManager {
     );
   }
 
-  /**
-   * Dynamically sets the active node selection strategy at runtime.
-   */
+  /** Updates the active node selection strategy at runtime. */
   public setStrategy(strategy: NodeSelectionStrategy<Node>): this {
     this._strategyOverride = strategy;
     return this;
   }
 
-  /** Registers and initializes a new Node */
+  /** Registers a new Node instance (supporting custom Node subclasses via `options.structures.Node`). */
   public addNode(options: NodeOptions): Node {
-    const node = new Node(this.manager, options);
+    const structures = (this.manager as { options?: { structures?: { Node?: typeof Node } } })
+      .options?.structures;
+    const NodeCtor = structures?.Node ?? Node;
+    const node = new NodeCtor(this.manager, options);
     this.nodes.set(node.identifier, node);
+    (this.manager as { emit?: Function }).emit?.("nodeCreate", node);
     return node;
   }
 
-  /** Removes and disconnects a Node */
+  /** Removes and disconnects a Node by identifier. */
   public removeNode(identifier: string): boolean {
     const node = this.nodes.get(identifier);
     if (!node) return false;
 
     node.disconnect();
-    return this.nodes.delete(identifier);
+    const removed = this.nodes.delete(identifier);
+    if (removed) {
+      (this.manager as { emit?: Function }).emit?.("nodeDestroy", node);
+    }
+    return removed;
   }
 
-  /** Gets a node by identifier */
   public get(identifier: string): Node | undefined {
     return this.nodes.get(identifier);
   }
 
-  /** Returns all connected nodes */
   public get connectedNodes(): Node[] {
     return this.nodes.filter((node) => node.connected).map((node) => node);
   }
 
-  /** Alias for connectedNodes */
   public get onlineNodes(): Node[] {
     return this.connectedNodes;
   }
 
-  /** Returns all registered nodes as an array */
   public get all(): Node[] {
     return [...this.nodes.values()];
   }
 
-  /** Sorts connected nodes by least load / penalties */
+  /** Returns connected nodes sorted ascending by penalty, CPU, or memory metric. */
   public leastUsedNodes(sortKey: "players" | "cpu" | "memory" = "players"): Node[] {
     const available = this.connectedNodes;
-
     return available.sort((a, b) => {
       if (sortKey === "cpu") {
         return (a.stats?.cpu?.systemLoad ?? 0) - (b.stats?.cpu?.systemLoad ?? 0);
@@ -114,14 +112,11 @@ export class NodeManager {
     });
   }
 
-  /** Returns the single least loaded healthy node */
   public leastLoadNodes(options?: Omit<NodeSelectOptions, "strategy">): Node | undefined {
     return this.getOptimalNode({ ...options, strategy: "leastLoad" });
   }
 
-  /**
-   * Returns all connected nodes filtered and ranked according to the given or configured strategy.
-   */
+  /** Filters and ranks connected nodes using the active or provided strategy. */
   public selectNodes(optionsOrStrategy?: NodeSelectionStrategy<Node> | NodeSelectOptions): Node[] {
     const opts: NodeSelectOptions =
       typeof optionsOrStrategy === "string" || typeof optionsOrStrategy === "function"
@@ -138,7 +133,7 @@ export class NodeManager {
 
     if (candidates.length === 0) return [];
 
-    const mgrOpts = (this.manager as { options?: ManagerOptions }).options;
+    const mgrOpts = (this.manager as { options?: EchoLinkOptions }).options;
     const nodeOpts = mgrOpts?.nodeOptions;
     if (nodeOpts?.avoidUnhealthyNodes) {
       const maxCpu = nodeOpts.maxCpuLoad ?? DEFAULT_MAX_CPU_LOAD;
@@ -178,10 +173,6 @@ export class NodeManager {
     return this.sortByStrategy(candidates, activeStrategy);
   }
 
-  /**
-   * Selects the optimal connected node using the configured or overridden strategy.
-   * Defaults to the `"leastLoad"` weighted penalty balancing algorithm.
-   */
   public getOptimalNode(
     optionsOrStrategy?: NodeSelectionStrategy<Node> | NodeSelectOptions,
   ): Node | undefined {
@@ -244,7 +235,7 @@ export class NodeManager {
     }
   }
 
-  /** Migrates an individual player to a target node safely */
+  /** Migrates an individual player to another node via the throttled failover pool. */
   public async migratePlayer(
     player: {
       guildId: string;
@@ -267,7 +258,6 @@ export class NodeManager {
         return false;
       }
 
-      // 1. Destroy player on the failing/old node if session is valid
       if (oldNode.sessionId) {
         try {
           const rest = (oldNode as unknown as { rest: { destroyPlayer: Function } }).rest;
@@ -275,13 +265,12 @@ export class NodeManager {
         } catch {}
       }
 
-      // 2. Reassign node
+      (player as any)._onNodeDisconnected?.();
       (player as unknown as { node: INode }).node = targetNode;
 
-      // 3. Connect to voice on new node
       await player.connect();
+      await (player as any)._onNodeReconnected?.().catch(() => {});
 
-      // 4. Restore track, position, paused state, and filters
       if (player.queue.current) {
         await player.play();
         if (player.position > 0) {

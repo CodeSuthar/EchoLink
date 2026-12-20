@@ -34,7 +34,7 @@ const client = new Client({
 });
 
 // Initialize EchoLink
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [
     {
       name: "NodeLink-Primary",
@@ -45,7 +45,7 @@ const echolink = new EchoLink(client, {
     },
   ],
   defaultSearchPlatform: "ytsearch",
-  sendToShard: (guildId, payload) => {
+  send: (guildId, payload) => {
     const guild = client.guilds.cache.get(guildId);
     if (guild) guild.shard.send(payload);
   },
@@ -62,7 +62,7 @@ echolink.on("nodeConnect", (node) => {
 });
 
 echolink.on("trackStart", (player, track) => {
-  const channel = player.textChannel;
+  const channel = client.channels.cache.get(player.textChannelId);
   if (!channel) return;
 
   const embed = new EmbedBuilder()
@@ -78,7 +78,7 @@ echolink.on("trackStart", (player, track) => {
 });
 
 echolink.on("queueEnd", (player) => {
-  const channel = player.textChannel;
+  const channel = client.channels.cache.get(player.textChannelId);
   if (channel) {
     channel.send("⏹️ The queue has concluded.");
   }
@@ -254,7 +254,7 @@ const client = new Client({
 });
 
 // Initialize EchoLink with Connector
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [
     {
       name: "NodeLink-Primary",
@@ -274,7 +274,7 @@ echolink.on("nodeConnect", (node) => {
 });
 
 echolink.on("trackStart", async (player: Player, track: Track) => {
-  const channel = player.textChannel;
+  const channel = client.channels.cache.get(player.textChannelId);
   if (!channel) return;
 
   const embed = new EmbedBuilder()
@@ -307,4 +307,4 @@ client.login(process.env.DISCORD_TOKEN);
 ```
 :::
 
-> **Note:** When splitting commands into separate files, export and import your initialized `EchoLink` Manager instance (recommended) or use EchoLink's built-in [Access & Action Hooks](/api/hooks.md) (`useEchoLink()`, `usePlayer()`, `createPlayer()`, `destroyPlayer()`, `search()`, `useQueue()`, `useTrack()`, `useFilters()`). Attaching the Manager directly onto your Discord client (for example `client.manager = echolink`) is not recommended because it may introduce circular object references (`TypeError: Converting circular structure to JSON`).
+> **Note:** When splitting commands into separate files, you can safely attach `client.manager = echolink` (EchoLink `v1.1.0`'s core is strictly client-free, so it creates zero circular references), export and import `echolink` from a dedicated module, or use EchoLink's built-in [Access & Action Hooks](/api/hooks.md) (`useEchoLink()`, `usePlayer()`, `createPlayer()`, `destroyPlayer()`, `search()`, `useQueue()`, `useTrack()`, `useFilters()`, `createHooks()`).

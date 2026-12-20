@@ -8,19 +8,19 @@ description: Comprehensive API documentation for the primary EchoLink orchestrat
 `EchoLink` is the primary exported orchestration class. It manages audio node connections ([`NodeManager`](/api/nodes.md)), routes Discord voice gateway packets, exposes active player lifecycles at `manager.players` ([`PlayerManager`](/api/PlayerManager.md)), and provides high-level search and track resolution methods.
 
 ::: info Accessing EchoLink Across Commands & Modules
-The primary recommended approach is to initialize `EchoLink` once in a dedicated module (`export const manager = new EchoLink(client, options)`), export it, and import it wherever needed. You can also use EchoLink's built-in [Access Hooks](/api/hooks.md) (`useEchoLink()`, `usePlayerManager()`, `usePlayer()`, `useQueue()`, `useFilters()`, `useNodeManager()`, `useNode()`) as a convenience layer.
-
-Attaching the instance directly onto your Discord client (`client.manager = manager`) is **not recommended**, because it may introduce circular object references when components already reference the client, causing issues during `JSON.stringify()`, logging, debugging, object inspection, or persistence.
+EchoLink's core is **strictly client-free** (`new EchoLink({ nodes, clientId, send, connector })`) and holds zero internal references to your Discord client. You can export `manager` from a shared module, attach `client.manager = manager` safely without circular references, or use EchoLink's built-in [Access Hooks](/api/hooks.md) (`useEchoLink()`, `usePlayer()`, `useQueue()`, `useFilters()`, `useMixer()`, `useVoiceReceiver()`, `createHooks(manager)`).
 :::
 
 ::: code-group
 
 ```javascript [JavaScript]
-const { EchoLink, Connectors } = require("echolink.js");
+const { EchoLink } = require("echolink.js");
+const { DiscordJS } = require("echolink.js/connectors");
 ```
 
 ```typescript [TypeScript]
-import { EchoLink, Connectors, type ManagerOptions } from "echolink.js";
+import { EchoLink, type EchoLinkOptions } from "echolink.js";
+import { DiscordJS } from "echolink.js/connectors";
 ```
 
 :::
@@ -32,16 +32,16 @@ import { EchoLink, Connectors, type ManagerOptions } from "echolink.js";
 ::: code-group
 
 ```javascript [JavaScript]
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
-  connector: new Connectors.DiscordJS(client),
+  connector: new DiscordJS(client),
 });
 ```
 
 ```typescript [TypeScript]
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
-  connector: new Connectors.DiscordJS(client),
+  connector: new DiscordJS(client),
 });
 ```
 
@@ -49,15 +49,17 @@ const echolink = new EchoLink(client, {
 
 ### Signature
 
-`new EchoLink(client, options)` — passes your Discord client instance as the required first argument, followed by [`ManagerOptions`](#options-manageroptions).
+`new EchoLink(options)` — initializes the strictly client-free audio manager from [`EchoLinkOptions`](#options-echolinkoptions).
 
-### Options (`ManagerOptions`)
+### Options (`EchoLinkOptions`)
 
 | Property | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `nodes` | `NodeConfig[]` | *Required* | Array of audio node connection configurations. |
-| `connector` | `Connector` | Auto-detected | Optional Discord library connector (`Connectors.DiscordJS`, `OceanicJS`, `Discordeno`, etc.) automating shard routing and packet handling. Auto-detected from `client` when omitted. |
-| `sendToShard` | `(guildId, payload) => void` | *Required if no connector* | Function delivering gateway voice payloads to Discord shards (required when no `connector` is used or auto-detected from `client`). |
+| `clientId` | `string \| null` | `null` | Bot's Discord user ID (automatically populated by a connector or `manager.init(clientId)`). |
+| `send` | `(guildId, payload) => void` | *Auto-wired by connector* | Callback dispatching Discord gateway OP 4 voice payloads to the target guild shard. |
+| `connector` | `Connector` | `undefined` | Optional Discord library adapter (`echolink.js/connectors` or `Connectors.*`) stored privately without coupling core structures. |
+| `isDefaultInstance` | `boolean` | `false` | Promotes this instance as the default primary target for zero-argument Access Hooks when running multiple managers. |
 | `defaultSearchPlatform` | `string` | `"ytsearch"` | Default search prefix used when queries lack a URL or platform prefix. |
 | `defaultFairPlay` | `boolean` | `false` | Whether newly created players enable FairPlay queue interleaving by default. |
 | `structures` | `object` | `{}` | Custom subclass injections for `Player`, `Queue`, `Filters`, or `Node`. |
@@ -88,22 +90,22 @@ const echolink = new EchoLink(client, {
 | `sponsorBlock` | `SponsorBlockProvider` | SponsorBlock segment skip controller. |
 | `groups` | `GroupProvider` | Guild group audio sharing controller. |
 | `autoplay` | `AutoplayProvider` | Smart autoplay recommendation engine. |
-| `clientUserId` | `string \| null` | The bot user's Discord ID. |
+| `clientId` | `string \| null` | The bot user's Discord ID. |
 | `initiated` | `boolean` | Whether `init()` has been called. |
 
 ---
 
 ## 🛠️ Methods
 
-### `use(connector, client?): this`
-Attaches a Discord gateway connector instance dynamically at runtime. The connector will automatically forward voice state/server raw packets to `packetUpdate()`, listen for client ready to call `init()`, and handle shard payloads.
+### `use(connector): this`
+Attaches a Discord gateway connector instance dynamically at runtime (`echolink.js/connectors`). The connector is stored privately, forwards voice state/server raw packets, populates `clientId` + calls `init()`, and provides shard payload dispatching.
 
 ::: code-group
 
 ```javascript [JavaScript]
 const { EchoLink, Connectors } = require("echolink.js");
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }]
 });
 
@@ -114,7 +116,7 @@ echolink.use(new Connectors.DiscordJS(client));
 ```typescript [TypeScript]
 import { EchoLink, Connectors } from "echolink.js";
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }]
 });
 

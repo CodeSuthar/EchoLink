@@ -22,6 +22,8 @@ EchoLink natively supports both **NodeLink** and **Lavalink v4**. However, **Nod
 | **Smart Autoplay** | Native `ytrec:` endpoint | Requires manual playlist searching |
 | **Lyrics Support** | Built-in LRCLIB integration | Requires Java plugin |
 | **SponsorBlock** | Built-in segment filtering | Requires Java plugin |
+| **Crossfade Mixing** | Native overlapping PCM `CrossfadeController` & `nextTrack` preloading | Not supported natively (EchoLink uses sequential volume fade fallback) |
+| **Tape Up / Tape Down** | Native `fading` REST payload & `TapeTransformer` resampling | Not supported natively (EchoLink uses stepped `timescale` filter fallback) |
 | **Installation** | Single `git clone` & `pnpm install` or Docker | Requires Java JDK 17, `application.yml`, and JAR downloads |
 
 ---
@@ -153,7 +155,7 @@ In your bot's code, define your audio server in the `nodes` array:
 ```javascript [JavaScript]
 const { EchoLink, Connectors } = require("echolink.js");
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [
     {
       identifier: "Primary-NodeLink",
@@ -182,7 +184,7 @@ const options: ManagerOptions = {
   connector: new Connectors.DiscordJS(client),
 };
 
-const echolink = new EchoLink(client, options);
+const echolink = new EchoLink(options);
 ```
 :::
 

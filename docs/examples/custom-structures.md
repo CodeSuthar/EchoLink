@@ -86,7 +86,7 @@ Pass the subclass directly into the `structures` option of the manager:
 const { EchoLink, Connectors } = require("echolink.js");
 const { ExtendedPlayer } = require("./ExtendedPlayer.js");
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [
     {
       host: "localhost",

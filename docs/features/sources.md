@@ -110,7 +110,7 @@ You can set the default engine used when queries are plain text without a prefix
 ```javascript [JavaScript]
 const { EchoLink } = require("echolink.js");
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [/* ... */],
   defaultSearchPlatform: "ytmsearch", // Default to YouTube Music
 });
@@ -124,7 +124,7 @@ const options: ManagerOptions = {
   defaultSearchPlatform: "ytmsearch", // Default to YouTube Music
 };
 
-const echolink = new EchoLink(client, options);
+const echolink = new EchoLink(options);
 ```
 
 :::

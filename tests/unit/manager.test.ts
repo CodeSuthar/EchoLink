@@ -8,66 +8,55 @@ describe("Manager Core", () => {
       await useEchoLink().destroy();
     } catch {}
   });
-  const dummySendToShard = vi.fn();
+  const dummySend = vi.fn();
 
-  it("should initialize manager and configure nodes", () => {
-    const mockClient = { user: { id: "bot-init-1" } };
-    const manager = new EchoLink(mockClient, {
+  it("should initialize manager and configure nodes without any client instance", () => {
+    const manager = new EchoLink({
       nodes: [
         { host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" },
         { host: "127.0.0.1", port: 2334, password: "youshallnotpass", identifier: "node-2" },
       ],
-      sendToShard: dummySendToShard,
+      clientId: "bot-init-1",
+      send: dummySend,
     });
 
-    expect(manager.client).toBe(mockClient);
-    expect(manager.clientUserId).toBe("bot-init-1");
+    expect((manager as any).client).toBeUndefined();
+    expect(manager.clientId).toBe("bot-init-1");
     expect(manager.nodes.nodes.size).toBe(2);
     expect(manager.nodes.get("node-1")).toBeDefined();
     expect(manager.nodes.get("node-2")).toBeDefined();
     expect(manager.initiated).toBe(false);
   });
 
-  it("should require client as the first constructor argument and resolve user id on init()", async () => {
-    expect(() => new EchoLink(null as any, { nodes: [], sendToShard: dummySendToShard })).toThrow(
-      TypeError,
-    );
-    expect(
-      () => new EchoLink({ nodes: [] } as any, { nodes: [], sendToShard: dummySendToShard }),
-    ).toThrow(TypeError);
+  it("should require valid options and resolve clientId when passed to init()", async () => {
+    expect(() => new EchoLink(null as any)).toThrow(TypeError);
+    expect(() => new EchoLink({ nodes: "bad" as any })).toThrow(TypeError);
 
-    const deferredClient: any = { user: null };
-    const manager = new EchoLink(deferredClient, {
+    const manager = new EchoLink({
       nodes: [{ host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" }],
-      sendToShard: dummySendToShard,
+      send: dummySend,
     });
 
-    expect(manager.clientUserId).toBeNull();
+    expect(manager.clientId).toBeNull();
     const node1 = manager.nodes.get("node-1");
     const connectSpy = node1 ? vi.spyOn(node1, "connect").mockResolvedValue() : null;
 
-    deferredClient.user = { id: "ready-bot-999" };
-    await manager.init();
+    await manager.init("ready-bot-999");
 
-    expect(manager.clientUserId).toBe("ready-bot-999");
+    expect(manager.clientId).toBe("ready-bot-999");
     expect(manager.initiated).toBe(true);
     expect(connectSpy).toHaveBeenCalledTimes(1);
 
     // Calling init() again is idempotent
-    await manager.init();
+    await manager.init("ready-bot-999");
     expect(connectSpy).toHaveBeenCalledTimes(1);
   });
 
   it("should create, retrieve, and track players", () => {
-    const manager = new EchoLink(
-      {},
-      {
-        nodes: [
-          { host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" },
-        ],
-        sendToShard: dummySendToShard,
-      },
-    );
+    const manager = new EchoLink({
+      nodes: [{ host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" }],
+      send: dummySend,
+    });
 
     // Mock connected state on node-1
     const node1 = manager.nodes.get("node-1");
@@ -89,15 +78,11 @@ describe("Manager Core", () => {
   });
 
   it("should route voice gateway updates to appropriate player", () => {
-    const manager = new EchoLink(
-      { user: { id: "bot-user-123" } },
-      {
-        nodes: [
-          { host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" },
-        ],
-        sendToShard: dummySendToShard,
-      },
-    );
+    const manager = new EchoLink({
+      nodes: [{ host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" }],
+      clientId: "bot-user-123",
+      send: dummySend,
+    });
 
     const node1 = manager.nodes.get("node-1");
     if (node1) {
@@ -125,16 +110,12 @@ describe("Manager Core", () => {
     expect(player.voice.channelId).toBe("voice-updated");
   });
 
-  it("should ignore VOICE_STATE_UPDATE of non-bot users when client user id is set", () => {
-    const manager = new EchoLink(
-      { user: { id: "bot-user-123" } },
-      {
-        nodes: [
-          { host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" },
-        ],
-        sendToShard: dummySendToShard,
-      },
-    );
+  it("should ignore VOICE_STATE_UPDATE of non-bot users when clientId is set", () => {
+    const manager = new EchoLink({
+      nodes: [{ host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" }],
+      clientId: "bot-user-123",
+      send: dummySend,
+    });
 
     const node1 = manager.nodes.get("node-1");
     if (node1) {
@@ -162,15 +143,10 @@ describe("Manager Core", () => {
   });
 
   it("should not advance queue when TrackEndEvent reason is stopped", async () => {
-    const manager = new EchoLink(
-      {},
-      {
-        nodes: [
-          { host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" },
-        ],
-        sendToShard: dummySendToShard,
-      },
-    );
+    const manager = new EchoLink({
+      nodes: [{ host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" }],
+      send: dummySend,
+    });
 
     const node1 = manager.nodes.get("node-1");
     if (node1) {
@@ -249,15 +225,10 @@ describe("Manager Core", () => {
   });
 
   it("should provide native PlayerManager helpers (.all, playingPlayers, idlePlayers, clear)", async () => {
-    const manager = new EchoLink(
-      {},
-      {
-        nodes: [
-          { host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" },
-        ],
-        sendToShard: dummySendToShard,
-      },
-    );
+    const manager = new EchoLink({
+      nodes: [{ host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" }],
+      send: dummySend,
+    });
 
     const node1 = manager.nodes.get("node-1");
     if (node1) {
@@ -272,8 +243,6 @@ describe("Manager Core", () => {
     p2.playing = false;
 
     expect(manager.players.all.length).toBe(2);
-    expect(manager.players.toArray.length).toBe(2);
-    expect(manager.players.players).toBe(manager.players);
     expect(manager.players.playingPlayers).toEqual([p1]);
     expect(manager.players.idlePlayers).toEqual([p2]);
 
@@ -296,18 +265,13 @@ describe("Manager Core", () => {
       }
     }
 
-    const manager = new EchoLink<{ Filters: typeof CustomPlayerFilters }>(
-      {},
-      {
-        nodes: [
-          { host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" },
-        ],
-        sendToShard: dummySendToShard,
-        structures: {
-          Filters: CustomPlayerFilters,
-        },
+    const manager = new EchoLink<{ Filters: typeof CustomPlayerFilters }>({
+      nodes: [{ host: "127.0.0.1", port: 2333, password: "youshallnotpass", identifier: "node-1" }],
+      send: dummySend,
+      structures: {
+        Filters: CustomPlayerFilters,
       },
-    );
+    });
 
     const node1 = manager.nodes.get("node-1");
     if (node1) {

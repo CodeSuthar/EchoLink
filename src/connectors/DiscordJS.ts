@@ -1,11 +1,9 @@
-import { createRequire } from "node:module";
-import path from "node:path";
 import { Connector } from "./Connector.ts";
 
 /**
- * Resolves which ready event(s) a Discord.js client emits so modern Discord.js (>=14.22 / v15)
- * only binds `clientReady` without triggering Discord.js's `ready` DeprecationWarning,
- * while Discord.js v13 / <14.22 still receives `ready`.
+ * Resolves which ready event Discord.js emits without importing `discord.js`,
+ * avoiding `ready` DeprecationWarning on Discord.js >= 14.22 / v15 while
+ * preserving compatibility with Discord.js v13 / <14.22.
  */
 function resolveDiscordJsReadyEvents(client: any): ("clientReady" | "ready")[] {
   const appendix =
@@ -24,21 +22,6 @@ function resolveDiscordJsReadyEvents(client: any): ("clientReady" | "ready")[] {
     return ["clientReady"];
   }
 
-  if ("ws" in client || "rest" in client) {
-    try {
-      const appRequire = createRequire(path.join(process.cwd(), "package.json"));
-      const djsEvents = appRequire("discord.js")?.Events;
-      if (djsEvents?.ClientReady === "clientReady") {
-        return ["clientReady"];
-      }
-      if (djsEvents?.ClientReady === "ready") {
-        return ["ready"];
-      }
-    } catch {
-      // Ignore if discord.js cannot be resolved from CWD
-    }
-  }
-
   if (typeof client?.listenerCount === "function" && client.listenerCount("clientReady") > 0) {
     return ["clientReady"];
   }
@@ -47,12 +30,8 @@ function resolveDiscordJsReadyEvents(client: any): ("clientReady" | "ready")[] {
 }
 
 /**
- * Native connector for Discord.js (v13, v14, and v15).
- *
- * Automatically:
- * - Listens for `clientReady` (Discord.js >= 14.22 / v15) or `ready` (legacy Discord.js) to initialize the manager with the bot's user ID.
- * - Forwards raw gateway packets (`client.on("raw")`) to `handleVoiceUpdate`.
- * - Dispatches voice state updates to guild shards via `guild.shard.send(payload)`.
+ * Optional adapter for Discord.js (v13, v14, and v15).
+ * Stores the Discord client privately inside the adapter so EchoLink core never retains it.
  */
 export class DiscordJS extends Connector {
   private readyBound = false;
@@ -63,27 +42,31 @@ export class DiscordJS extends Connector {
     if (!client) {
       throw new Error("[EchoLink] DiscordJS connector requires a Client instance.");
     }
-    this.client = client;
+    this.setClientRef(client);
 
     const onReady = () => {
-      if (this.manager && !this.manager.initiated && this.client?.user?.id) {
-        this.manager.init();
+      const userId = client?.user?.id ? String(client.user.id) : undefined;
+      if (userId && this.manager && !this.manager.clientId) {
+        this.manager.clientId = userId;
+      }
+      if (this.manager && !this.manager.initiated && userId) {
+        this.manager.init(userId);
       }
     };
 
     if (!this.readyBound) {
-      if (this.client.isReady?.() || this.client.user?.id) {
+      if (client.isReady?.() || client.user?.id) {
         onReady();
       } else {
-        for (const eventName of resolveDiscordJsReadyEvents(this.client)) {
-          this.client.once(eventName, onReady);
+        for (const eventName of resolveDiscordJsReadyEvents(client)) {
+          client.once(eventName, onReady);
         }
       }
       this.readyBound = true;
     }
 
     if (!this.rawBound) {
-      this.client.on("raw", (packet: any) => {
+      client.on("raw", (packet: any) => {
         if (this.manager) {
           this.manager.handleVoiceUpdate(packet);
         }
@@ -92,7 +75,7 @@ export class DiscordJS extends Connector {
     }
 
     if (!this.voiceStateBound) {
-      this.client.on("voiceStateUpdate", (oldState: any, newState: any) => {
+      client.on("voiceStateUpdate", (oldState: any, newState: any) => {
         if (!this.manager) return;
         const guildId = newState?.guild?.id ?? oldState?.guild?.id;
         if (!guildId) return;
@@ -104,7 +87,6 @@ export class DiscordJS extends Connector {
         const oldChannel = oldState?.channelId;
         const newChannel = newState?.channelId;
 
-        // Automatically update occupancy whenever someone joins, leaves, or moves
         if (oldChannel === currentChannel || newChannel === currentChannel) {
           Promise.resolve(player.updateVoiceChannelOccupancy()).catch(() => {});
         }
@@ -113,8 +95,49 @@ export class DiscordJS extends Connector {
     }
   }
 
+  public override getChannelOccupancy(
+    guildId: string,
+    channelId: string,
+    includeBots: boolean,
+  ): number | null {
+    const client = this.clientRef;
+    if (!client) return null;
+
+    const botId = this.manager?.clientId || client?.user?.id;
+    const guild = client.guilds?.cache?.get(guildId);
+    const channel =
+      client.channels?.cache?.get(channelId) ?? guild?.channels?.cache?.get(channelId);
+    const members = channel?.members;
+
+    if (members && typeof members.values === "function") {
+      let count = 0;
+      for (const m of members.values()) {
+        const memberId = m.id ?? m.user?.id;
+        if (botId && memberId === botId) continue;
+        const isBot = Boolean(m.user?.bot ?? m.bot ?? false);
+        if (includeBots || !isBot) count++;
+      }
+      return count;
+    }
+
+    const voiceStates = guild?.voiceStates?.cache;
+    if (voiceStates && typeof voiceStates.values === "function") {
+      let count = 0;
+      for (const vs of voiceStates.values()) {
+        if (vs.channelId !== channelId) continue;
+        const memberId = vs.id ?? vs.userId ?? vs.member?.id;
+        if (botId && memberId === botId) continue;
+        const isBot = Boolean(vs.member?.user?.bot ?? vs.member?.bot ?? false);
+        if (includeBots || !isBot) count++;
+      }
+      return count;
+    }
+
+    return null;
+  }
+
   public send(guildId: string, payload: any): void {
-    const guild = this.client?.guilds?.cache?.get(guildId);
+    const guild = this.clientRef?.guilds?.cache?.get(guildId);
     if (guild?.shard) {
       guild.shard.send(payload);
     }

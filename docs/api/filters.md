@@ -103,7 +103,7 @@ await player.setFilters();
 
 ## 🏷️ Built-in Named Filters
 
-In addition to helper methods, EchoLink includes named filter definitions in `BUILTIN_FILTERS`. You can enable, disable, or toggle them by name:
+In addition to helper methods, EchoLink includes named filter definitions in `FILTER_PRESETS`. You can enable, disable, or toggle them by name:
 
 ::: code-group
 ```javascript [JavaScript]
@@ -338,7 +338,7 @@ await player.filters.apply();
 
 ## 📋 Complete Filters Properties & Methods
 
-- **Getters & Inspection**: `available` (`string[]`), `enabled` (`string[]`), `active` (`Set<string>`), `list()`, `has(name)`, `isActive(name)`, `exists(name)`, `getFilter(name)`, `Filters.BUILTIN_FILTERS`.
+- **Getters & Inspection**: `available` (`string[]`), `enabled` (`string[]`), `active` (`Set<string>`), `list()`, `has(name)`, `isActive(name)`, `exists(name)`, `getFilter(name)`, `Filters.FILTER_PRESETS`.
 - **Preset & Named Controls**: `enable(name)`, `disable(name)`, `toggle(name)`, `enableMultiple(names)`, `disableMultiple(names)`, `addCustomFilter(name, def)`, `define(name, def)`, `set(name, def)`.
 - **Convenience Setters**: `setNightcore(enabled?)`, `setVaporwave(enabled?)`, `set8D(enabled?)`, `setBassBoost(level)`.
 - **DSP Setters**: `setEqualizer(bands)`, `setTimescale(opts)`, `setKaraoke(opts)`, `setTremolo(opts)`, `setVibrato(opts)`, `setRotation(opts)`, `setDistortion(opts)`, `setChannelMix(opts)`, `setLowPass(opts)`, `setHighPass(opts)`, `setEcho(opts)`, `setChorus(opts)`, `setCompressor(opts)`, `setReverb(opts)`, `setPhaser(opts)`, `setSpatial(opts)`.

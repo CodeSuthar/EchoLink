@@ -1,49 +1,59 @@
 import type { IManager } from "../typings/contracts.ts";
 import type { GuildResolvable } from "./types.ts";
 
-let activeManager: IManager | null = null;
+const registeredManagers = new Set<IManager>();
+let primaryManager: IManager | null = null;
 
 /**
- * Ensures no other active EchoLink Manager instance is currently running.
+ * Registers an EchoLink Manager instance in the hooks context.
+ * Multiple concurrent instances are supported; the first active instance
+ * automatically binds as the default target for zero-argument hooks unless overridden.
  */
-export function assertNoActiveManager(): void {
-  if (activeManager !== null) {
-    throw new Error(
-      "EchoLink Manager: Only one active EchoLink instance can run at a time. Call await manager.destroy() before creating a new instance.",
-    );
+export function registerManager(manager: IManager, setAsDefault?: boolean): void {
+  registeredManagers.add(manager);
+  if (!primaryManager || setAsDefault === true) {
+    primaryManager = manager;
   }
 }
 
 /**
- * Registers the sole active Manager instance for EchoLink access hooks.
- * Called internally by the Manager constructor.
+ * Sets or promotes a registered EchoLink instance as the default hook binding.
  */
-export function registerManager(manager: IManager): void {
-  assertNoActiveManager();
-  activeManager = manager;
+export function setPrimaryManager(manager: IManager): void {
+  if (!registeredManagers.has(manager)) {
+    registeredManagers.add(manager);
+  }
+  primaryManager = manager;
 }
 
 /**
- * Unregisters the active Manager instance so hooks never hold stale references
- * and a new Manager instance can be constructed afterwards.
- * Called internally by `Manager.destroy()`.
+ * Returns all currently registered active EchoLink instances.
+ */
+export function getRegisteredManagers(): IManager[] {
+  return [...registeredManagers];
+}
+
+/**
+ * Unregisters an EchoLink instance upon destruction and promotes the next active instance if any.
  */
 export function unregisterManager(manager: IManager): void {
-  if (activeManager === manager) {
-    activeManager = null;
+  registeredManagers.delete(manager);
+  if (primaryManager === manager) {
+    primaryManager = registeredManagers.values().next().value ?? null;
   }
 }
 
 /**
- * Retrieves the currently running active Manager instance.
+ * Retrieves the currently bound primary EchoLink Manager instance.
  */
-export function getActiveManager(): IManager {
-  if (!activeManager) {
+export function getActiveManager(explicitManager?: IManager): IManager {
+  const target = explicitManager ?? primaryManager;
+  if (!target) {
     throw new Error(
       "EchoLink Hooks: No active Manager instance is registered. Instantiate EchoLink before calling EchoLink hooks.",
     );
   }
-  return activeManager;
+  return target;
 }
 
 /**

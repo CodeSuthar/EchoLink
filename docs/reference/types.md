@@ -506,37 +506,29 @@ export interface ManagerEvents<P extends IPlayer = IPlayer, N extends INode = IN
   queueRemove: (player: P, track: ITrack | ITrack[]) => void;
   autoPlayed: (player: P, track: ITrack, previousTrack?: ITrack | null) => void;
   playerStop: (player: P) => void;
-  playerTriggeredStop: (player: P) => void;
 
   // Normalized controls & features
   volumeChange: (player: P, oldVolume: number, newVolume: number) => void;
-  playerChangedVolume: (player: P, oldVolume: number, newVolume: number) => void;
-  playerTriggeredPause: (player: P) => void;
-  playerTriggeredResume: (player: P) => void;
   playerSeek: (player: P, position: number) => void;
-  playerTriggeredSeek: (player: P, position: number) => void;
-  playerTriggeredSkip: (
+  playerSkip: (
     player: P,
     oldTrack?: ITrack | null,
     newTrack?: ITrack | null,
     position?: number
   ) => void;
-  playerTriggeredShuffle: (player: P, oldQueue: ITrack[], newQueue: ITrack[]) => void;
-  playerChangedLoop: (player: P, oldLoop: string, newLoop: string) => void;
-  playerAutoPlaySet: (player: P, enabled: boolean) => void;
-  playerAutoLeaveSet: (player: P, enabled: boolean) => void;
-  playerVoiceChannelIdSet: (
-    player: P,
-    oldChannel: string | null,
-    newChannel: string | null
-  ) => void;
-  playerTextChannelIdSet: (player: P, oldChannel: string | null, newChannel: string | null) => void;
+  playerShuffle: (player: P, oldQueue: ITrack[], newQueue: ITrack[]) => void;
+  queueRepeatChange: (player: P, oldMode: string, newMode: string) => void;
   filtersUpdate: (player: P, filters: any) => void;
-  playerTriggeredFilter: (player: P, filters: any) => void;
+  effectsUpdate: (player: P, state: PlayerEffectsState) => void;
+  mixStart: (player: P, mixId: string, track: ITrack, volume?: number) => void;
+  mixEnd: (player: P, mixId: string, reason: string) => void;
+  workerFailed: (node: N, affectedGuilds: string[], message?: string) => void;
 
   // Unified feature events
   lyricsFound: (player: P, lyrics: unknown) => void;
   lyricsLine: (player: P, line: { line: string; timestamp?: number }, index: number) => void;
+  lyricsNotFound: (player: P) => void;
+  sponsorBlockSegmentsLoaded: (player: P, segments: SponsorBlockSegment[]) => void;
   sponsorBlockSkip: (player: P, segment: { category: string; start: number; end: number }) => void;
 
   // Diagnostics

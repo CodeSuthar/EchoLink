@@ -14,11 +14,11 @@ This page provides an exhaustive directory of all constants, default configurati
 | Constant | Type | Description |
 | :--- | :--- | :--- |
 | [`LIBRARY_NAME`](#library-metadata) | `string` | Display name of the library (`"EchoLink"`). |
-| [`LIBRARY_VERSION`](#library-metadata) | `string` | Current package semver release (`"1.0.0"`). |
+| [`LIBRARY_VERSION`](#library-metadata) | `string` | Current package semver release (`"1.1.0"`). |
 | [`DEFAULT_PROTOCOL_VERSION`](#library-metadata) | `string` | Default audio server protocol version (`"v4"`). |
 | [`DEFAULT_USER_AGENT`](#library-metadata) | `string` | HTTP User-Agent header string sent during REST operations. |
 | [`DEFAULT_PLAYER_LIFECYCLE_OPTIONS`](#default-player-lifecycle-options) | `Required<PlayerLifecycleOptions>` | Canonical default values for idle, empty, and disconnect timers. |
-| [`BUILTIN_FILTERS`](#builtin-audio-filter-presets) | `Record<string, FilterOptions>` | 15 preconfigured DSP filter presets (8D, Nightcore, Vaporwave, etc.). |
+| [`FILTER_PRESETS`](#builtin-audio-filter-presets) | `Record<string, FilterOptions>` | Preconfigured DSP filter presets (8D, Nightcore, Vaporwave, Warm, Vocal, etc.). |
 | [`DEFAULT_SEARCH_PLATFORMS`](#search-platforms-protocol-aliases) | `Record<string, string>` | Comprehensive mapping table from user-friendly alias to protocol prefix. |
 | [`resolveSearchIdentifier`](#resolvesearchidentifier) | `Function` | Query normalizer mapping queries and sources to server search prefixes. |
 
@@ -36,10 +36,10 @@ const {
   LIBRARY_VERSION, 
   DEFAULT_PROTOCOL_VERSION, 
   DEFAULT_USER_AGENT 
-} = require("echolink");
+} = require("echolink.js");
 
 console.log(`${LIBRARY_NAME} v${LIBRARY_VERSION} (Protocol: ${DEFAULT_PROTOCOL_VERSION})`);
-// Output: EchoLink v1.0.0 (Protocol: v4)
+// Output: EchoLink v1.1.0 (Protocol: v4)
 ```
 
 ```typescript [TypeScript]
@@ -48,10 +48,10 @@ import {
   LIBRARY_VERSION, 
   DEFAULT_PROTOCOL_VERSION, 
   DEFAULT_USER_AGENT 
-} from "echolink";
+} from "echolink.js";
 
 console.log(`${LIBRARY_NAME} v${LIBRARY_VERSION} (Protocol: ${DEFAULT_PROTOCOL_VERSION})`);
-// Output: EchoLink v1.0.0 (Protocol: v4)
+// Output: EchoLink v1.1.0 (Protocol: v4)
 ```
 
 :::
@@ -60,7 +60,7 @@ console.log(`${LIBRARY_NAME} v${LIBRARY_VERSION} (Protocol: ${DEFAULT_PROTOCOL_V
 
 ```typescript
 export const LIBRARY_NAME = "EchoLink";
-export const LIBRARY_VERSION = "1.0.0";
+export const LIBRARY_VERSION = "1.1.0";
 export const LIBRARY_DESCRIPTION =
   "EchoLink is an ultra-fast, beginner-friendly audio client for NodeLink and Lavalink, built to make music in your Discord bot effortless from day one.";
 export const DEFAULT_PROTOCOL_VERSION = "v4";
@@ -96,30 +96,30 @@ When resolving lifecycle settings for a player, EchoLink uses a three-tier casca
 $$\text{Player Options} \longrightarrow \text{Manager Options} \longrightarrow \text{DEFAULT\_PLAYER\_LIFECYCLE\_OPTIONS}$$
 
 1. **Player-Level Options**: Explicit options passed to `manager.create({ ... })` take highest precedence. Explicit `false` values are strictly respected.
-2. **EchoLink-Level Options**: Options passed to `new EchoLink(client, { ... })` act as guild-wide defaults.
+2. **EchoLink-Level Options**: Options passed to `new EchoLink({ ... })` act as guild-wide defaults.
 3. **EchoLink Internal Defaults**: `DEFAULT_PLAYER_LIFECYCLE_OPTIONS` serves as the fallback.
 
 ---
 
 ## 🎛️ Built-in Audio Filter Presets
 
-Exported via `BUILTIN_FILTERS`. These presets can be inspected directly or applied to any active player via `player.filters.applyPreset(presetName)`.
+Exported via `FILTER_PRESETS`. These presets can be inspected directly or applied to any active player via `player.filters.enable(presetName)`.
 
 ::: code-group
 
 ```javascript [JavaScript]
-const { BUILTIN_FILTERS } = require("echolink");
+const { FILTER_PRESETS } = require("echolink.js");
 
 // Inspect Nightcore filter parameters
-console.log(BUILTIN_FILTERS.nightcore);
-// Output: { timescale: { speed: 1.2, pitch: 1.2, rate: 1.0 } }
+console.log(FILTER_PRESETS.nightcore);
+// Output: { timescale: { speed: 1.25, pitch: 1.3, rate: 1.0 } }
 ```
 
 ```typescript [TypeScript]
-import { BUILTIN_FILTERS, type FilterOptions } from "echolink";
+import { FILTER_PRESETS, type FilterOptions } from "echolink.js";
 
 // Inspect Nightcore filter parameters
-const nightcoreConfig: FilterOptions = BUILTIN_FILTERS.nightcore;
+const nightcoreConfig: FilterOptions = FILTER_PRESETS.nightcore;
 console.log(nightcoreConfig);
 // Output: { timescale: { speed: 1.2, pitch: 1.2, rate: 1.0 } }
 ```
@@ -204,7 +204,7 @@ function resolveSearchIdentifier(
 ::: code-group
 
 ```javascript [JavaScript]
-const { resolveSearchIdentifier } = require("echolink");
+const { resolveSearchIdentifier } = require("echolink.js");
 
 // 1. Direct URLs pass through untouched
 resolveSearchIdentifier("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT");
@@ -220,7 +220,7 @@ resolveSearchIdentifier("Interstellar Main Theme", undefined, "spsearch");
 ```
 
 ```typescript [TypeScript]
-import { resolveSearchIdentifier } from "echolink";
+import { resolveSearchIdentifier } from "echolink.js";
 
 // 1. Direct URLs pass through untouched
 const url = resolveSearchIdentifier("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT");

@@ -13,6 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.0] - 2026-12-21
+
+### Added
+
+- **Strictly Client-Free Core**: `new EchoLink({ nodes, clientId, send, connector })` removes `this.client` and all mandatory Discord.js coupling from the core library. Gateway adapters attach optionally via `connector` or `manager.use(connector)` (available both from `"echolink.js/connectors"` and `Connectors` on `"echolink.js"`), letting applications assign `client.manager = manager` without circular references.
+- **NodeLink Audio Mixer (`AudioMixer` & `useMixer`)**: Native `/v4/sessions/:id/players/:guildId/mix` lifecycle (`add`, `list`, `setVolume`, `remove`, `clear`) with `MixStartedEvent` / `MixEndedEvent` (`mixStart` / `mixEnd`).
+- **NodeLink Voice Receive (`VoiceReceiver` & `useVoiceReceiver`)**: Binary WebSocket client for `/v4/websocket/voice/:guildId` parsing `opus`, `ogg`, and `pcm_s16le` voice frames into typed events and per-user `Readable` streams.
+- **Full NodeLink SponsorBlock Integration**: Native `GET` / `PATCH` / `POST` / `DELETE` endpoints on `.../sponsorblock`, supporting `actionTypes`, `skipMarginMs`, and `SponsorBlockSegmentsLoadedEvent`, while restricting `sponsor.ajay.app` polling to non-NodeLink nodes.
+- **Extended NodeLink Playback, Filter & Resumption APIs**: Added chapters loading (`loadChapters`), song meaning (`loadMeaning`), `loudnessNormalizer`, `ducking`, `audioTrackId`, `flanger`/`phonograph`/`tesseract` filters, lowercase `highpass` payloads, 23+ search source prefixes + `:playlist:` modifier, session resumption (`autoResume`), `WorkerFailedEvent`, and `GUILD_CREATE` headless voice occupancy seeding.
+- **Multi-Instance & Clean-Room Apache-2.0 Architecture**: Relaxed the single-instance lock to support multiple concurrent `EchoLink` instances + `createHooks(manager)` while preserving zero-argument primary hooks, alongside clean-room reimplementations of `Codec` (`BinaryTrackReader`/`BinaryTrackWriter`) and mathematical `FILTER_PRESETS`.
+
+---
+
 ## [1.0.0] - 2026-12-02
 
 ### Added

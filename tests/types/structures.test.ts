@@ -62,13 +62,10 @@ describe("TypeScript Cross-Class Propagation", () => {
   }
 
   it("should infer default Player and Queue types when no structures provided", async () => {
-    const manager = new EchoLink(
-      {},
-      {
-        nodes: [{ host: "localhost", port: 2333 }],
-        sendToShard: () => {},
-      },
-    );
+    const manager = new EchoLink({
+      nodes: [{ host: "localhost", port: 2333 }],
+      send: () => {},
+    });
 
     try {
       const player = manager.players.get("guild_1");
@@ -79,13 +76,10 @@ describe("TypeScript Cross-Class Propagation", () => {
   });
 
   it("should infer concrete default types on all access hooks without generics", async () => {
-    const created = new EchoLink(
-      {},
-      {
-        nodes: [{ host: "localhost", port: 2333, identifier: "main" }],
-        sendToShard: () => {},
-      },
-    );
+    const created = new EchoLink({
+      nodes: [{ host: "localhost", port: 2333, identifier: "main" }],
+      send: () => {},
+    });
 
     try {
       const manager = useEchoLink();
@@ -122,19 +116,16 @@ describe("TypeScript Cross-Class Propagation", () => {
   });
 
   it("should preserve custom extended class types through hooks and manager inference", async () => {
-    const customManager = new CustomManager(
-      {},
-      {
-        nodes: [{ host: "localhost", port: 2333, identifier: "n1" }],
-        sendToShard: () => {},
-        structures: {
-          Player: CustomPlayer,
-          Queue: CustomQueue,
-          Filters: CustomFilters,
-          Node: CustomNode,
-        },
+    const customManager = new CustomManager({
+      nodes: [{ host: "localhost", port: 2333, identifier: "n1" }],
+      send: () => {},
+      structures: {
+        Player: CustomPlayer,
+        Queue: CustomQueue,
+        Filters: CustomFilters,
+        Node: CustomNode,
       },
-    );
+    });
 
     try {
       const hookMgr = useEchoLink<CustomManager>();
@@ -166,16 +157,13 @@ describe("TypeScript Cross-Class Propagation", () => {
   });
 
   it("should propagate extended CustomPlayer type through player management methods", async () => {
-    const manager = new EchoLink<{ Player: typeof CustomPlayer }>(
-      {},
-      {
-        nodes: [{ host: "localhost", port: 2333 }],
-        sendToShard: () => {},
-        structures: {
-          Player: CustomPlayer,
-        },
+    const manager = new EchoLink<{ Player: typeof CustomPlayer }>({
+      nodes: [{ host: "localhost", port: 2333 }],
+      send: () => {},
+      structures: {
+        Player: CustomPlayer,
       },
-    );
+    });
 
     try {
       const player = manager.players.get("guild_1");
@@ -191,17 +179,14 @@ describe("TypeScript Cross-Class Propagation", () => {
   });
 
   it("should propagate extended CustomQueue through player.queue", async () => {
-    const manager = new EchoLink<{ Player: typeof CustomPlayer; Queue: typeof CustomQueue }>(
-      {},
-      {
-        nodes: [{ host: "localhost", port: 2333 }],
-        sendToShard: () => {},
-        structures: {
-          Player: CustomPlayer,
-          Queue: CustomQueue,
-        },
+    const manager = new EchoLink<{ Player: typeof CustomPlayer; Queue: typeof CustomQueue }>({
+      nodes: [{ host: "localhost", port: 2333 }],
+      send: () => {},
+      structures: {
+        Player: CustomPlayer,
+        Queue: CustomQueue,
       },
-    );
+    });
 
     try {
       const node = manager.nodes.nodes.values().next().value;

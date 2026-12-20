@@ -37,39 +37,37 @@ function makeStats(overrides: {
 }
 
 function setupCluster(managerOptions: Record<string, unknown> = {}) {
-  const manager = new EchoLink(
-    { user: { id: "bot-strat-1" } },
-    {
-      nodes: [
-        {
-          identifier: "node-a",
-          host: "127.0.0.1",
-          port: 2333,
-          password: "pw",
-          regions: ["us-east", "us-central"],
-          priority: 1,
-        },
-        {
-          identifier: "node-b",
-          host: "127.0.0.1",
-          port: 2334,
-          password: "pw",
-          regions: ["eu-west"],
-          priority: 10,
-        },
-        {
-          identifier: "node-c",
-          host: "127.0.0.1",
-          port: 2335,
-          password: "pw",
-          regions: ["ap-south"],
-          priority: 5,
-        },
-      ],
-      sendToShard: vi.fn(),
-      ...managerOptions,
-    },
-  );
+  const manager = new EchoLink({
+    nodes: [
+      {
+        identifier: "node-a",
+        host: "127.0.0.1",
+        port: 2333,
+        password: "pw",
+        regions: ["us-east", "us-central"],
+        priority: 1,
+      },
+      {
+        identifier: "node-b",
+        host: "127.0.0.1",
+        port: 2334,
+        password: "pw",
+        regions: ["eu-west"],
+        priority: 10,
+      },
+      {
+        identifier: "node-c",
+        host: "127.0.0.1",
+        port: 2335,
+        password: "pw",
+        regions: ["ap-south"],
+        priority: 5,
+      },
+    ],
+    clientId: "bot-strat-1",
+    send: vi.fn(),
+    ...managerOptions,
+  });
 
   const a = manager.nodes.get("node-a") as Node;
   const b = manager.nodes.get("node-b") as Node;

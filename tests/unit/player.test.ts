@@ -19,7 +19,7 @@ describe("Player Structure", () => {
   const createMockManager = (): IManager =>
     ({
       options: {
-        sendToShard: vi.fn(),
+        send: vi.fn(),
       },
       emit: vi.fn(),
       players: new Map(),
@@ -72,7 +72,7 @@ describe("Player Structure", () => {
     await player.connect();
 
     expect(player.state).toBe("CONNECTING");
-    expect((manager as any).options.sendToShard).toHaveBeenCalledWith("guild-123", {
+    expect((manager as any).options.send).toHaveBeenCalledWith("guild-123", {
       op: 4,
       d: {
         guild_id: "guild-123",
@@ -183,7 +183,6 @@ describe("Player Structure", () => {
       player,
       expect.objectContaining({ paused: true, reason: "manual" }),
     );
-    expect((manager as any).emit).toHaveBeenCalledWith("playerTriggeredPause", player);
 
     await player.resume();
     expect(player.paused).toBe(false);
@@ -193,7 +192,6 @@ describe("Player Structure", () => {
       player,
       expect.objectContaining({ paused: false, reason: "manual" }),
     );
-    expect((manager as any).emit).toHaveBeenCalledWith("playerTriggeredResume", player);
   });
 
   it("should support forward, rewind, replay, and restart", async () => {
@@ -236,7 +234,7 @@ describe("Player Structure", () => {
     expect(player.queue.tracks[0].info.title).toBe("Song 2");
   });
 
-  it("should support custom key-value storage and track message helpers", async () => {
+  it("should support custom key-value storage via set/get/delete without Discord channel coupling", () => {
     const manager = createMockManager();
     const node = createMockNode();
     const player = new Player(manager, node, { guildId: "guild-123" });
@@ -245,38 +243,33 @@ describe("Player Structure", () => {
     expect(player.get("myKey")).toBe(123);
     expect(player.data.myKey).toBe(123);
 
-    player.setData("anotherKey", "value");
-    expect(player.getData("anotherKey")).toBe("value");
+    player.set("anotherKey", "value");
+    expect(player.get("anotherKey")).toBe("value");
 
-    player.clearData("myKey");
+    expect(player.delete("myKey")).toBe(true);
     expect(player.get("myKey")).toBeUndefined();
-
-    await player.setTrackMessage({ guildId: "guild-123", messageId: "msg-999" });
-    expect(await player.getTrackMessage("guild-123")).toBe("msg-999");
-
-    await player.clearTrackMessage("guild-123");
-    expect(await player.getTrackMessage("guild-123")).toBeUndefined();
+    expect(player.delete("missing")).toBe(false);
   });
 
-  it("should support shuffle, setLoop, setAutoLeave, and flexible play arguments", async () => {
+  it("should support shuffle, setRepeatMode, autoDestroyOnIdle, and flexible play arguments", async () => {
     const manager = createMockManager();
     const node = createMockNode();
     const player = new Player(manager, node, { guildId: "guild-123" });
 
-    player.setLoop("queue");
+    player.setRepeatMode("queue");
+    expect(player.repeatMode).toBe("queue");
     expect(player.loop).toBe("queue");
-    expect((manager as any).emit).toHaveBeenCalledWith("playerChangedLoop", player, "off", "queue");
+    expect((manager as any).emit).toHaveBeenCalledWith("queueRepeatChange", player, "off", "queue");
 
-    player.setAutoLeave(false);
-    expect(player.autoLeave).toBe(false);
-    expect((manager as any).emit).toHaveBeenCalledWith("playerAutoLeaveSet", player, false);
+    player.autoDestroyOnIdle = false;
+    expect(player.autoDestroyOnIdle).toBe(false);
 
     player.queue.add(createSampleTrack("Song A"));
     player.queue.add(createSampleTrack("Song B"));
     player.queue.add(createSampleTrack("Song C"));
     player.shuffle();
     expect((manager as any).emit).toHaveBeenCalledWith(
-      "playerTriggeredShuffle",
+      "playerShuffle",
       player,
       expect.any(Array),
       expect.any(Array),
@@ -289,25 +282,8 @@ describe("Player Structure", () => {
     expect(player.volume).toBe(50);
   });
 
-  it("should automatically resolve guild, textChannel, and voiceChannel", async () => {
-    const mockGuild = { id: "guild-123", name: "Test Guild" };
-    const mockText = { id: "text-456", name: "general" };
-    const mockVoice = { id: "voice-789", name: "Music Lounge" };
-
-    const mockClient = {
-      guilds: {
-        cache: new Map([["guild-123", mockGuild]]),
-      },
-      channels: {
-        cache: new Map([
-          ["text-456", mockText],
-          ["voice-789", mockVoice],
-        ]),
-      },
-    };
-
+  it("should expose strictly ID-based guild and channel identifiers without client references", () => {
     const manager = createMockManager();
-    (manager as any).client = mockClient;
     const node = createMockNode();
 
     const player = new Player(manager, node, {
@@ -316,13 +292,12 @@ describe("Player Structure", () => {
       voiceChannelId: "voice-789",
     });
 
-    expect(player.guild).toBe(mockGuild);
-    expect(player.textChannel).toBe(mockText);
-    expect(player.voiceChannel).toBe(mockVoice);
-
-    const resolved = await player.resolveChannels();
-    expect(resolved.guild).toBe(mockGuild);
-    expect(resolved.textChannel).toBe(mockText);
-    expect(resolved.voiceChannel).toBe(mockVoice);
+    expect(player.guildId).toBe("guild-123");
+    expect(player.textChannelId).toBe("text-456");
+    expect(player.voiceChannelId).toBe("voice-789");
+    expect((player as any).guild).toBeUndefined();
+    expect((player as any).textChannel).toBeUndefined();
+    expect((player as any).voiceChannel).toBeUndefined();
+    expect((player as any).resolveChannels).toBeUndefined();
   });
 });

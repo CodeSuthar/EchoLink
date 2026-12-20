@@ -1,12 +1,7 @@
 import { Connector } from "./Connector.ts";
 
 /**
- * Native connector for Eris bots.
- *
- * Automatically:
- * - Initializes the manager on `ready`.
- * - Forwards raw WebSocket packets (`client.on("rawWS")`) to `handleVoiceUpdate`.
- * - Dispatches voice updates via `guild.shard.sendWS(op, d)`.
+ * Optional adapter for Eris bots.
  */
 export class Eris extends Connector {
   private readyBound = false;
@@ -17,25 +12,29 @@ export class Eris extends Connector {
     if (!client) {
       throw new Error("[EchoLink] Eris connector requires a Client instance.");
     }
-    this.client = client;
+    this.setClientRef(client);
 
     const onReady = () => {
-      if (this.manager && !this.manager.initiated && this.client?.user?.id) {
-        this.manager.init();
+      const userId = client?.user?.id ? String(client.user.id) : undefined;
+      if (userId && this.manager && !this.manager.clientId) {
+        this.manager.clientId = userId;
+      }
+      if (this.manager && !this.manager.initiated && userId) {
+        this.manager.init(userId);
       }
     };
 
     if (!this.readyBound) {
-      if (this.client.ready) {
+      if (client.ready) {
         onReady();
       } else {
-        this.client.once("ready", onReady);
+        client.once("ready", onReady);
       }
       this.readyBound = true;
     }
 
     if (!this.rawBound) {
-      this.client.on("rawWS", (packet: any) => {
+      client.on("rawWS", (packet: any) => {
         if (this.manager) {
           this.manager.handleVoiceUpdate(packet);
         }
@@ -52,13 +51,13 @@ export class Eris extends Connector {
         }
       };
 
-      this.client.on("voiceChannelJoin", (member: any, channel: any) => {
+      client.on("voiceChannelJoin", (member: any, channel: any) => {
         checkOccupancy(member?.guild?.id, channel?.id);
       });
-      this.client.on("voiceChannelLeave", (member: any, channel: any) => {
+      client.on("voiceChannelLeave", (member: any, channel: any) => {
         checkOccupancy(member?.guild?.id, channel?.id);
       });
-      this.client.on("voiceChannelSwitch", (member: any, newChannel: any, oldChannel: any) => {
+      client.on("voiceChannelSwitch", (member: any, newChannel: any, oldChannel: any) => {
         checkOccupancy(member?.guild?.id, newChannel?.id);
         checkOccupancy(member?.guild?.id, oldChannel?.id);
       });
@@ -66,8 +65,30 @@ export class Eris extends Connector {
     }
   }
 
+  public override getChannelOccupancy(
+    guildId: string,
+    channelId: string,
+    includeBots: boolean,
+  ): number | null {
+    const client = this.clientRef;
+    const guild = client?.guilds?.get(guildId);
+    const channel = guild?.channels?.get(channelId);
+    const members = channel?.voiceMembers;
+    if (!members || typeof members.values !== "function") return null;
+
+    const botId = this.manager?.clientId || client?.user?.id;
+    let count = 0;
+    for (const m of members.values()) {
+      const id = m.id ?? m.user?.id;
+      if (botId && id === botId) continue;
+      const isBot = Boolean(m.user?.bot ?? m.bot ?? false);
+      if (includeBots || !isBot) count++;
+    }
+    return count;
+  }
+
   public send(guildId: string, payload: any): void {
-    const guild = this.client?.guilds?.get(guildId);
+    const guild = this.clientRef?.guilds?.get(guildId);
     if (guild?.shard) {
       guild.shard.sendWS(payload.op, payload.d);
     }

@@ -64,7 +64,7 @@ While **Least-Load (`"leastLoad"`)** is EchoLink's default strategy, you can sel
 | `(nodes, context) => Node` | Custom selection callback receiving connected candidate nodes and `{ guildId, region, exclude }`. |
 
 ```javascript
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [...],
   nodeSelectionStrategy: "leastLoad", // default; e.g. "roundRobin", "latency", "region", or custom fn
   nodeOptions: {
@@ -110,7 +110,7 @@ sequenceDiagram
 ```javascript [JavaScript]
 const { EchoLink } = require("echolink.js");
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [
     {
       name: "Node-US-East",
@@ -134,7 +134,7 @@ const echolink = new EchoLink(client, {
       secure: false,
     },
   ],
-  sendToShard: (guildId, payload) => {
+  send: (guildId, payload) => {
     client.guilds.cache.get(guildId)?.shard.send(payload);
   },
 });
@@ -167,12 +167,12 @@ const options: ManagerOptions = {
       secure: false,
     },
   ],
-  sendToShard: (guildId, payload) => {
+  send: (guildId, payload) => {
     client.guilds.cache.get(guildId)?.shard.send(payload);
   },
 };
 
-const echolink = new EchoLink(client, options);
+const echolink = new EchoLink(options);
 ```
 
 :::

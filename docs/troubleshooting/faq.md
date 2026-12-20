@@ -20,10 +20,10 @@ Yes. Define multiple nodes in `options.nodes`. EchoLink continuously monitors no
 ### How do I play Spotify or Apple Music links?
 Pass the URL directly to `echolink.search(url, user)`. On NodeLink, source loaders resolve track metadata and stream audio automatically. On Lavalink v4, ensure appropriate source plugins (such as LavaSrc) are configured on your server.
 
-### How do I access EchoLink from separate command files? Should I set `client.manager = manager`?
-The **recommended approach** is to initialize your `Manager` in a dedicated module, export the initialized instance, and import it into your command files. You can also use EchoLink's built-in [Access Hooks](/api/hooks.md) (`useEchoLink()`, `usePlayer()`, `useQueue()`, `useFilters()`, `useNodeManager()`, `usePlayerManager()`, `useNode()`) as a convenient alternative — both return the exact same underlying objects.
+### How do I access EchoLink from separate command files? Can I set `client.manager = manager`?
+Yes! Because EchoLink `v1.1.0` has a **strictly client-free core** (neither `EchoLink` nor `Player` stores your Discord `client`, and optional connectors keep `#client` private), attaching `client.manager = manager` is **completely safe with zero circular references** (`JSON.stringify()` and object inspection work cleanly).
 
-Attaching the Manager directly to your Discord client (`client.manager = manager`) is **not recommended**, because it may introduce circular object references when components already reference the client, causing `TypeError: Converting circular structure to JSON` during `JSON.stringify()`, logging, debugging, object inspection, or persistence.
+You can also export `manager` from a dedicated module or use EchoLink's built-in [Access Hooks](/api/hooks.md) (`useEchoLink()`, `usePlayer()`, `useQueue()`, `useFilters()`, `useNodeManager()`, `usePlayerManager()`, `useNode()`, `createHooks(manager)`) — all return the exact same underlying objects.
 
 ::: code-group
 ```javascript [JavaScript (1 — Exported EchoLink)]
@@ -79,13 +79,13 @@ Yes. EchoLink's `sendToShard` callback receives the `guildId` and gateway payloa
 
 ::: code-group
 ```javascript [JavaScript]
-sendToShard: (guildId, payload) => {
+send: (guildId, payload) => {
   const guild = client.guilds.cache.get(guildId);
   if (guild) guild.shard.send(payload);
 }
 ```
 ```typescript [TypeScript]
-sendToShard: (guildId: string, payload: unknown) => {
+send: (guildId: string, payload: unknown) => {
   const guild = client.guilds.cache.get(guildId);
   if (guild) guild.shard.send(payload);
 }

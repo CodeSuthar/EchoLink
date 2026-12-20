@@ -1,7 +1,7 @@
 {
   "name": "echolink.js",
-  "version": "1.0.0",
-  "description": "EchoLink is an ultra-fast, beginner-friendly audio client for NodeLink and Lavalink, built to make music in your Discord bot effortless from day one.",
+  "version": "1.1.0",
+  "description": "EchoLink is an ultra-fast, NodeLink-first, client-free audio client for NodeLink and Lavalink servers.",
   "author": "Aditya Suthar <mail@codesuthar.is-a.dev> (https://github.com/CodeSuthar)",
   "license": "Apache-2.0",
   "repository": {
@@ -20,8 +20,9 @@
     "lavalink",
     "echolink",
     "discord-audio",
-    "discord-music-bot",
-    "audio-client",
+    "audio-mixer",
+    "voice-receive",
+    "sponsorblock",
     "typescript"
   ],
   "type": "module",
@@ -40,12 +41,24 @@
       },
       "default": "./dist/index.mjs"
     },
+    "./connectors": {
+      "import": {
+        "types": "./dist/connectors/index.d.ts",
+        "default": "./dist/connectors/index.mjs"
+      },
+      "require": {
+        "types": "./dist/connectors/index.d.cts",
+        "default": "./dist/connectors/index.cjs"
+      },
+      "default": "./dist/connectors/index.mjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "sideEffects": false,
   "engines": {
@@ -61,9 +74,9 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage",
+    "test": "vitest run tests/unit tests/types",
+    "test:integration": "vitest run tests/integration",
+    "test:coverage": "vitest run --coverage tests/unit tests/types",
     "lint": "biome check src tests",
     "lint:fix": "biome check --write src tests",
     "format": "biome format --write src tests",

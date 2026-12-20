@@ -1,18 +1,21 @@
 import { Connector } from "./Connector.ts";
 
 /**
- * Native connector for Discordeno bots.
+ * Optional adapter for Discordeno bots.
  */
 export class Discordeno extends Connector {
   public listen(bot: any): void {
     if (!bot) {
       throw new Error("[EchoLink] Discordeno connector requires a Bot instance.");
     }
-    this.client = bot;
+    this.setClientRef(bot);
 
-    const userId = bot.id ? String(bot.id) : null;
+    const userId = bot.id ? String(bot.id) : undefined;
+    if (userId && this.manager && !this.manager.clientId) {
+      this.manager.clientId = userId;
+    }
     if (userId && this.manager && !this.manager.initiated) {
-      this.manager.init();
+      this.manager.init(userId);
     }
 
     if (bot.events) {
@@ -49,12 +52,12 @@ export class Discordeno extends Connector {
   }
 
   public send(guildId: string, payload: any): void {
+    const bot = this.clientRef;
     try {
-      const shardId = this.client?.gateway?.calculateShardId?.(BigInt(guildId)) ?? 0;
-      this.client?.gateway?.sendWebsocketMessage?.(shardId, payload);
+      const shardId = bot?.gateway?.calculateShardId?.(BigInt(guildId)) ?? 0;
+      bot?.gateway?.sendWebsocketMessage?.(shardId, payload);
     } catch {
-      // Fallback if BigInt calculation fails
-      this.client?.gateway?.sendWebsocketMessage?.(0, payload);
+      bot?.gateway?.sendWebsocketMessage?.(0, payload);
     }
   }
 }

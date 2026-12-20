@@ -47,7 +47,7 @@ Complete TypeScript type dictionary covering configurations, filter parameters, 
 Foundational constants, preset configurations, and search protocol mappings.
 - **Package Metadata**: `LIBRARY_NAME`, `LIBRARY_VERSION`, `DEFAULT_PROTOCOL_VERSION`, `DEFAULT_USER_AGENT`
 - **Internal Defaults**: `DEFAULT_PLAYER_LIFECYCLE_OPTIONS`
-- **Built-in DSP Presets**: `BUILTIN_FILTERS` (8D, Nightcore, Vaporwave, Bassboost, Soft, Pop, Karaoke, etc.)
+- **Built-in DSP Presets**: `FILTER_PRESETS` (8D, Nightcore, Vaporwave, Bassboost, Soft, Pop, Karaoke, etc.)
 - **Platform Protocol Mapping**: `DEFAULT_SEARCH_PLATFORMS`, `resolveSearchIdentifier()`
 
 </div>
@@ -84,7 +84,7 @@ const {
   useNode,
   useLyrics,
   useSponsorBlock,
-  BUILTIN_FILTERS, 
+  FILTER_PRESETS, 
   DEFAULT_PLAYER_LIFECYCLE_OPTIONS 
 } = require("echolink.js");
 ```
@@ -113,7 +113,7 @@ import {
   useNode,
   useLyrics,
   useSponsorBlock,
-  BUILTIN_FILTERS, 
+  FILTER_PRESETS, 
   DEFAULT_PLAYER_LIFECYCLE_OPTIONS,
   type ManagerOptions,
   type PlayerCreateOptions,

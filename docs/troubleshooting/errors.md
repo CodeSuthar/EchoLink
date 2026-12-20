@@ -21,7 +21,7 @@ Ensure `options.nodes` contains at least one node object:
 ```javascript [JavaScript]
 const { EchoLink, Connectors } = require("echolink.js");
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [
     {
       identifier: "Main",
@@ -48,7 +48,7 @@ const options: ManagerOptions = {
   connector: new Connectors.DiscordJS(client),
 };
 
-const echolink = new EchoLink(client, options);
+const echolink = new EchoLink(options);
 ```
 :::
 

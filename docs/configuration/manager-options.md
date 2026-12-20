@@ -5,7 +5,7 @@ description: Detailed documentation for all configuration parameters available i
 
 # ⚙️ Manager Options
 
-When instantiating `EchoLink` (or `Manager`), you pass your required `client` instance as the first argument and a `ManagerOptions` configuration object as the second argument (`new EchoLink(client, options)`). This guide explains every available option.
+When instantiating `EchoLink` (or `Manager`), you pass your required `client` instance as the first argument and a `ManagerOptions` configuration object as the second argument (`new EchoLink(options)`). This guide explains every available option.
 
 ::: code-group
 
@@ -17,7 +17,7 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates]
 });
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [
     {
       identifier: "Primary Node",
@@ -70,7 +70,7 @@ const options: ManagerOptions = {
   selfDeaf: true
 };
 
-const echolink = new EchoLink(client, options);
+const echolink = new EchoLink(options);
 ```
 
 :::
@@ -101,13 +101,13 @@ const echolink = new EchoLink(client, options);
 - **Description:** Callback delivering gateway packets from EchoLink to Discord voice servers. Only required when not using a [`connector`](#connector-optional-recommended) (including auto-detection from the `client` argument).
 ::: code-group
 ```javascript [JavaScript]
-sendToShard: (guildId, payload) => {
+send: (guildId, payload) => {
   const guild = client.guilds.cache.get(guildId);
   if (guild) guild.shard.send(payload);
 }
 ```
 ```typescript [TypeScript]
-sendToShard: (guildId: string, payload: unknown) => {
+send: (guildId: string, payload: unknown) => {
   const guild = client.guilds.cache.get(guildId);
   if (guild) guild.shard.send(payload);
 }
@@ -116,9 +116,9 @@ sendToShard: (guildId: string, payload: unknown) => {
 
 ---
 
-### `client` *(First Constructor Argument — Required)*
-- **Type:** `any`
-- **Description:** Your Discord client instance is passed as the required first argument to `new EchoLink(client, options)` (rather than inside `ManagerOptions`). EchoLink uses it to resolve your bot's user ID automatically on `echolink.init()`, auto-detect supported connectors, and resolve `player.guild`, `player.voiceChannel`, and `player.textChannel`.
+### `clientId`, `send`, & `connector` *(Client-Free Core Options)*
+- **Type:** `{ clientId?: string | null; send?: SendToShardFn; connector?: Connector; isDefaultInstance?: boolean }`
+- **Description:** EchoLink is strictly client-free — pass `connector` (e.g. from `echolink.js/connectors`) or provide `send` + `clientId` directly. Your application resolves guilds and channels from IDs (`player.guildId`, `player.voiceChannelId`, `player.textChannelId`).
 
 ---
 

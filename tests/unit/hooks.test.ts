@@ -82,11 +82,11 @@ describe("EchoLink Access Hooks", () => {
   });
 
   it("works safely when Manager is constructed but uninitialized (init() not yet called)", () => {
-    const client = { user: { id: "bot-uninit" } };
     const manager = trackManager(
-      new EchoLink(client, {
+      new EchoLink({
         nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "primary" }],
-        sendToShard: vi.fn(),
+        clientId: "bot-uninit",
+        send: vi.fn(),
       }),
     );
 
@@ -106,11 +106,11 @@ describe("EchoLink Access Hooks", () => {
   });
 
   it("returns the exact same underlying instances and reflects mutations across hooks and class APIs", () => {
-    const client = { user: { id: "bot-1" } };
     const manager = trackManager(
-      new EchoLink(client, {
+      new EchoLink({
         nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "main-node" }],
-        sendToShard: vi.fn(),
+        clientId: "bot-1",
+        send: vi.fn(),
       }),
     );
 
@@ -166,71 +166,62 @@ describe("EchoLink Access Hooks", () => {
     expect(useQueue({} as any)).toBeUndefined();
   });
 
-  it("enforces a single active EchoLink instance and releases cleanly on destroy()", async () => {
-    const clientA = { user: { id: "bot-A" } };
-    const clientB = { user: { id: "bot-B" } };
-
+  it("supports multiple concurrent EchoLink instances and promotes next primary on destroy()", async () => {
     const managerA = trackManager(
-      new EchoLink(clientA, {
+      new EchoLink({
         nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "node-a" }],
-        sendToShard: vi.fn(),
+        clientId: "bot-A",
+        send: vi.fn(),
       }),
     );
-
-    // Attempting to construct a second active EchoLink instance must throw
-    expect(
-      () =>
-        new EchoLink(clientB, {
-          nodes: [{ host: "127.0.0.1", port: 2334, password: "pw", identifier: "node-b" }],
-          sendToShard: vi.fn(),
-        }),
-    ).toThrow(/Only one active EchoLink instance/i);
-
-    // Hooks continue returning the active single manager
-    expect(useEchoLink()).toBe(managerA);
-
-    // After destroying managerA, a fresh Manager can be created cleanly
-    await managerA.destroy();
-    expect(() => useEchoLink()).toThrow(/No active Manager/i);
 
     const managerB = trackManager(
-      new EchoLink(clientB, {
+      new EchoLink({
         nodes: [{ host: "127.0.0.1", port: 2334, password: "pw", identifier: "node-b" }],
-        sendToShard: vi.fn(),
+        clientId: "bot-B",
+        send: vi.fn(),
       }),
     );
 
+    // Zero-arg hooks bind to primary instance (managerA by default)
+    expect(useEchoLink()).toBe(managerA);
+    expect(useEchoLink(managerB)).toBe(managerB);
+    expect(useNode("node-a")).toBe(managerA.nodes.get("node-a"));
+    expect(useNode("node-b", managerB)).toBe(managerB.nodes.get("node-b"));
+
+    // After destroying managerA, managerB becomes the active primary instance
+    await managerA.destroy();
     expect(useEchoLink()).toBe(managerB);
     expect(useNode("node-b")).toBe(managerB.nodes.get("node-b"));
+
+    await managerB.destroy();
+    expect(() => useEchoLink()).toThrow(/No active Manager/i);
   });
 
-  it("does not lock the single-instance slot when constructor validation fails", () => {
+  it("does not register an active slot when constructor validation fails", () => {
     expect(
       () =>
-        new EchoLink({} as any, {
-          nodes: [{ host: "127.0.0.1", port: 2333, password: "pw" }],
-          // Missing sendToShard and non-connector client -> fails at end of constructor
+        new EchoLink({
+          nodes: null as any,
         }),
-    ).toThrow(/sendToShard/i);
+    ).toThrow(/options\.nodes/i);
 
     const validManager = trackManager(
-      new EchoLink(
-        { user: { id: "bot-valid" } },
-        {
-          nodes: [{ host: "127.0.0.1", port: 2333, password: "pw" }],
-          sendToShard: vi.fn(),
-        },
-      ),
+      new EchoLink({
+        nodes: [{ host: "127.0.0.1", port: 2333, password: "pw" }],
+        clientId: "bot-valid",
+        send: vi.fn(),
+      }),
     );
     expect(useEchoLink()).toBe(validManager);
   });
 
   it("clears references cleanly when players, nodes, or managers are destroyed", async () => {
-    const client = { user: { id: "bot-clean" } };
     const manager = trackManager(
-      new EchoLink(client, {
+      new EchoLink({
         nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "temp-node" }],
-        sendToShard: vi.fn(),
+        clientId: "bot-clean",
+        send: vi.fn(),
       }),
     );
 
@@ -289,18 +280,16 @@ describe("EchoLink Access Hooks", () => {
     }
 
     const manager = trackManager(
-      new CustomManager(
-        { user: { id: "custom-bot" } },
-        {
-          nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "n1" }],
-          sendToShard: vi.fn(),
-          structures: {
-            Player: CustomPlayer,
-            Queue: CustomQueue,
-            Filters: CustomFilters,
-          },
+      new CustomManager({
+        nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "n1" }],
+        clientId: "custom-bot",
+        send: vi.fn(),
+        structures: {
+          Player: CustomPlayer,
+          Queue: CustomQueue,
+          Filters: CustomFilters,
         },
-      ),
+      }),
     );
 
     const node = manager.nodes.get("n1");
@@ -344,13 +333,11 @@ describe("EchoLink Access Hooks", () => {
     expect(() => useTrack("g1")).toThrow(/No active Manager/i);
 
     const manager = trackManager(
-      new EchoLink(
-        { user: { id: "bot-actions" } },
-        {
-          nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "main" }],
-          sendToShard: vi.fn(),
-        },
-      ),
+      new EchoLink({
+        nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "main" }],
+        clientId: "bot-actions",
+        send: vi.fn(),
+      }),
     );
 
     const node = manager.nodes.get("main");

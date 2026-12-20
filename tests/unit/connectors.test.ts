@@ -34,20 +34,21 @@ describe("Connectors Suite", () => {
 
     const connector = new Connectors.DiscordJS(mockClient);
 
-    const manager = new EchoLink(mockClient, {
+    const manager = new EchoLink({
       nodes: [{ host: "localhost", port: 2333, password: "pw" }],
       connector,
     });
 
-    // Verify sendToShard is auto-configured
-    expect(typeof manager.options.sendToShard).toBe("function");
+    // Verify send is auto-configured and manager remains client-free
+    expect((manager as any).client).toBeUndefined();
+    expect(typeof manager.options.send).toBe("function");
 
     // Trigger ready
     expect(manager.initiated).toBe(false);
     mockClient.user = { id: "1234567890" };
     onceListeners["ready"]?.();
     expect(manager.initiated).toBe(true);
-    expect(manager.clientUserId).toBe("1234567890");
+    expect(manager.clientId).toBe("1234567890");
 
     // Trigger raw voice packet
     const handleVoiceUpdateSpy = vi.spyOn(manager, "handleVoiceUpdate");
@@ -55,7 +56,7 @@ describe("Connectors Suite", () => {
     expect(handleVoiceUpdateSpy).toHaveBeenCalledWith({ t: "VOICE_STATE_UPDATE", d: {} });
 
     // Trigger send
-    manager.options.sendToShard?.("guild-1", { op: 4, d: {} as any });
+    manager.sendToShard("guild-1", { op: 4, d: {} as any });
     expect(mockShard.send).toHaveBeenCalledWith({ op: 4, d: {} });
   });
 
@@ -82,20 +83,20 @@ describe("Connectors Suite", () => {
     };
 
     const connector = new Connectors.Eris(mockClient);
-    const manager = new EchoLink(mockClient, {
+    const manager = new EchoLink({
       nodes: [{ host: "localhost", port: 2333, password: "pw" }],
       connector,
     });
 
     readyHandler();
     expect(manager.initiated).toBe(true);
-    expect(manager.clientUserId).toBe("987654321");
+    expect(manager.clientId).toBe("987654321");
 
     const spy = vi.spyOn(manager, "handleVoiceUpdate");
     rawWSHandler({ t: "VOICE_SERVER_UPDATE" });
     expect(spy).toHaveBeenCalledWith({ t: "VOICE_SERVER_UPDATE" });
 
-    manager.options.sendToShard?.("guild-eris", { op: 4, d: { test: true } as any });
+    manager.sendToShard("guild-eris", { op: 4, d: { test: true } as any });
     expect(mockShard.sendWS).toHaveBeenCalledWith(4, { test: true });
   });
 
@@ -122,36 +123,32 @@ describe("Connectors Suite", () => {
     };
 
     const connector = new Connectors.OceanicJS(mockClient);
-    const manager = new EchoLink(mockClient, {
+    const manager = new EchoLink({
       nodes: [{ host: "localhost", port: 2333, password: "pw" }],
       connector,
     });
 
     expect(manager.initiated).toBe(true);
-    expect(manager.clientUserId).toBe("11223344");
+    expect(manager.clientId).toBe("11223344");
 
     const spy = vi.spyOn(manager, "handleVoiceUpdate");
     packetHandler({ t: "VOICE_STATE_UPDATE" });
     expect(spy).toHaveBeenCalledWith({ t: "VOICE_STATE_UPDATE" });
 
-    manager.options.sendToShard?.("guild-oceanic", { op: 4, d: { ok: true } as any });
+    manager.sendToShard("guild-oceanic", { op: 4, d: { ok: true } as any });
     expect(mockShard.send).toHaveBeenCalledWith(4, { ok: true });
   });
 
   it("manager.use() dynamically attaches a connector", () => {
-    const bareClient = {
-      user: { id: "user-use" },
-    };
-
-    const manager = new EchoLink(bareClient, {
+    const manager = new EchoLink({
       nodes: [{ host: "localhost", port: 2333, password: "pw" }],
-      sendToShard: vi.fn(),
+      send: vi.fn(),
     });
 
     expect(manager.connector).toBeUndefined();
 
     const discordClient = {
-      ...bareClient,
+      user: { id: "user-use" },
       isReady: () => true,
       once: vi.fn(),
       on: vi.fn(),
@@ -161,7 +158,7 @@ describe("Connectors Suite", () => {
     manager.use(connector);
 
     expect(manager.connector).toBe(connector);
-    expect(manager.clientUserId).toBe("user-use");
+    expect(manager.clientId).toBe("user-use");
   });
 
   it("exports single canonical connector names without duplicate aliases", () => {
@@ -189,7 +186,7 @@ describe("Connectors Suite", () => {
     };
 
     const connector = new Connectors.DiscordJS(mockClient);
-    const manager = new EchoLink(mockClient, {
+    const manager = new EchoLink({
       nodes: [{ host: "localhost", port: 2333, password: "pw" }],
       connector,
     });
@@ -225,30 +222,21 @@ describe("Connectors Suite", () => {
     expect(mockPlayer.updateVoiceChannelOccupancy).toHaveBeenCalledTimes(2);
   });
 
-  it("automatically detects and attaches DiscordJS connector when client is passed without connector", () => {
-    const mockClient = {
-      user: { id: "bot-auto-detected" },
-      isReady: () => true,
-      on: vi.fn(),
-      guilds: { cache: { get: vi.fn() } },
-    };
-
-    const manager = new EchoLink(mockClient, {
-      nodes: [{ host: "localhost", port: 2333, password: "pw" }],
-    });
-
-    expect(manager.connector).toBeInstanceOf(Connectors.DiscordJS);
-    expect(typeof manager.options.sendToShard).toBe("function");
+  it("supports explicit subpath import via echolink.js/connectors without requiring a client in core", async () => {
+    const subpath = await import("../../src/connectors/index.ts");
+    expect(subpath.DiscordJS).toBe(Connectors.DiscordJS);
+    expect(subpath.Eris).toBe(Connectors.Eris);
+    expect(subpath.OceanicJS).toBe(Connectors.OceanicJS);
+    expect(subpath.Discordeno).toBe(Connectors.Discordeno);
+    expect(subpath.Seyfert).toBe(Connectors.Seyfert);
   });
 
-  it("tracks voiceChannelMembers and evaluates occupancy when running without a connector or client", async () => {
-    const manager = new EchoLink(
-      {},
-      {
-        nodes: [{ host: "localhost", port: 2333, password: "pw" }],
-        sendToShard: vi.fn(),
-      },
-    );
+  it("tracks voiceChannelMembers and evaluates occupancy when running headless without a connector", async () => {
+    const manager = new EchoLink({
+      nodes: [{ host: "localhost", port: 2333, password: "pw" }],
+      clientId: "bot-client",
+      send: vi.fn(),
+    });
 
     const firstNode = Array.from(manager.nodes.nodes.values())[0];
     (firstNode as any).connected = true;
@@ -275,7 +263,6 @@ describe("Connectors Suite", () => {
     expect(player.voiceChannelMembers.get("user-alice")).toEqual({ isBot: false });
 
     // Bot connects
-    manager.clientUserId = "bot-client";
     manager.handleVoiceUpdate({
       t: "VOICE_STATE_UPDATE",
       d: {
@@ -307,13 +294,10 @@ describe("Connectors Suite", () => {
   });
 
   it("handleVoiceStateUpdate normalizes library voice state objects and updates occupancy", () => {
-    const manager = new EchoLink(
-      {},
-      {
-        nodes: [{ host: "localhost", port: 2333, password: "pw" }],
-        sendToShard: vi.fn(),
-      },
-    );
+    const manager = new EchoLink({
+      nodes: [{ host: "localhost", port: 2333, password: "pw" }],
+      send: vi.fn(),
+    });
 
     const mockPlayer = {
       guildId: "guild-vs",
@@ -356,7 +340,7 @@ describe("Connectors Suite", () => {
       };
 
       const connector = new Connectors.DiscordJS(mockClient);
-      const manager = new EchoLink(mockClient, {
+      const manager = new EchoLink({
         nodes: [{ host: "localhost", port: 2333, password: "pw" }],
         connector,
       });
@@ -366,7 +350,7 @@ describe("Connectors Suite", () => {
       mockClient.user = { id: "bot-djs-modern" };
       onceListeners["clientReady"]?.();
       expect(manager.initiated).toBe(true);
-      expect(manager.clientUserId).toBe("bot-djs-modern");
+      expect(manager.clientId).toBe("bot-djs-modern");
       await manager.destroy();
     }
   });
@@ -390,7 +374,7 @@ describe("Connectors Suite", () => {
     };
 
     const connector = new Connectors.DiscordJS(mockClient);
-    new EchoLink(mockClient, {
+    new EchoLink({
       nodes: [{ host: "localhost", port: 2333, password: "pw" }],
       connector,
     });
@@ -416,7 +400,7 @@ describe("Connectors Suite", () => {
       };
 
       const connector = new Connectors.DiscordJS(mockClient);
-      const manager = new EchoLink(mockClient, {
+      const manager = new EchoLink({
         nodes: [{ host: "localhost", port: 2333, password: "pw" }],
         connector,
       });
@@ -426,7 +410,7 @@ describe("Connectors Suite", () => {
       mockClient.user = { id: "bot-djs-legacy" };
       onceListeners["ready"]?.();
       expect(manager.initiated).toBe(true);
-      expect(manager.clientUserId).toBe("bot-djs-legacy");
+      expect(manager.clientId).toBe("bot-djs-legacy");
       await manager.destroy();
     }
   });

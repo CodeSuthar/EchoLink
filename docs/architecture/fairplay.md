@@ -95,7 +95,7 @@ if (player) {
 ```javascript [JavaScript]
 const { EchoLink } = require("echolink.js");
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [/* ... */],
   defaultFairPlay: true, // Newly created players start with FairPlay enabled
 });
@@ -109,7 +109,7 @@ const options: ManagerOptions = {
   defaultFairPlay: true, // Newly created players start with FairPlay enabled
 };
 
-const echolink = new EchoLink(client, options);
+const echolink = new EchoLink(options);
 ```
 
 :::

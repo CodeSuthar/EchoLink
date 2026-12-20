@@ -327,7 +327,7 @@ Because `PlayerManager` extends `MiniMap<string, TPlayer>` (which extends `Map<s
 
 ## 🧩 Custom Classes & TypeScript Inference
 
-When you register custom subclasses in `options.structures` (`Player`, `Queue`, `Filters`) or via `Structure.extend(...)`, `PlayerManager` instantiates your custom classes automatically and preserves their TypeScript types across all 3 access approaches:
+When you register custom subclasses in `options.structures` (`Player`, `Queue`, `Filters`, `Node`), `PlayerManager` instantiates your custom classes automatically and preserves their TypeScript types across all access approaches:
 
 ::: code-group
 
@@ -340,7 +340,7 @@ class CustomPlayer extends Player {
   }
 }
 
-const manager = new EchoLink(client, {
+const manager = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   structures: { Player: CustomPlayer },
 });

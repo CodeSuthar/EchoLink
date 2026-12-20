@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EchoLink } from "../../src/index.ts";
 import { SponsorBlockProvider } from "../../src/providers/SponsorBlockProvider.ts";
 import { Track } from "../../src/structures/Track.ts";
 
@@ -147,11 +148,15 @@ describe("SponsorBlockProvider", () => {
     const skippedInside = await provider.checkPosition(mockPlayer, 15000);
     expect(skippedInside).toBe(true);
     expect(mockPlayer.seek).toHaveBeenCalledWith(30000);
-    expect(mockManager.emit).toHaveBeenCalledWith("sponsorBlockSkip", mockPlayer, {
-      category: "sponsor",
-      start: 10000,
-      end: 30000,
-    });
+    expect(mockManager.emit).toHaveBeenCalledWith(
+      "sponsorBlockSkip",
+      mockPlayer,
+      expect.objectContaining({
+        category: "sponsor",
+        start: 10000,
+        end: 30000,
+      }),
+    );
 
     // Check again at same position: should not skip twice for the same segment UUID
     mockPlayer.seek.mockClear();
@@ -193,5 +198,132 @@ describe("SponsorBlockProvider", () => {
 
     const skipped = await provider.checkPosition(mockPlayer, 15000);
     expect(skipped).toBe(false);
+  });
+
+  it("supports NodeLink GET/PATCH(config)/POST(segments)/DELETE routes and skips client sponsor.ajay.app polling", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    mockPlayer.node.isNodeLink = true;
+    mockPlayer.node.rest.updateSponsorBlock = vi.fn().mockResolvedValue({
+      data: {
+        enabled: true,
+        categories: ["sponsor", "outro"],
+        actionTypes: ["skip", "mute"],
+        skipMarginMs: 250,
+        segments: [],
+        lastSkippedUuid: null,
+      },
+    });
+    mockPlayer.node.rest.getSponsorBlock = vi.fn().mockResolvedValue({
+      data: {
+        enabled: true,
+        categories: ["sponsor"],
+        actionTypes: ["skip"],
+        skipMarginMs: 250,
+        segments: [],
+        lastSkippedUuid: null,
+      },
+    });
+    mockPlayer.node.rest.setSponsorBlockSegments = vi.fn().mockResolvedValue({
+      data: {
+        enabled: true,
+        categories: ["sponsor"],
+        actionTypes: ["skip"],
+        skipMarginMs: 0,
+        segments: [
+          { category: "sponsor", start: 1000, end: 5000, uuid: "seg-1", actionType: "skip" },
+        ],
+        lastSkippedUuid: null,
+      },
+    });
+    mockPlayer.node.rest.clearSponsorBlock = vi.fn().mockResolvedValue({});
+
+    const updated = await provider.setCategories(mockPlayer, {
+      enabled: true,
+      categories: ["sponsor", "outro"],
+      actionTypes: ["skip", "mute"],
+      skipMarginMs: 250,
+    });
+    expect(updated?.skipMarginMs).toBe(250);
+    expect(mockPlayer.node.rest.updateSponsorBlock).toHaveBeenCalledWith(
+      "mock-session",
+      "1234567890",
+      {
+        enabled: true,
+        categories: ["sponsor", "outro"],
+        actionTypes: ["skip", "mute"],
+        skipMarginMs: 250,
+      },
+    );
+
+    const state = await provider.getState(mockPlayer);
+    expect(state.enabled).toBe(true);
+    expect(mockPlayer.node.rest.getSponsorBlock).toHaveBeenCalledWith("mock-session", "1234567890");
+
+    const manualSegs = [
+      { category: "sponsor", start: 1000, end: 5000, uuid: "seg-1", actionType: "skip" },
+    ];
+    await provider.setSegments(mockPlayer, manualSegs);
+    expect(mockPlayer.node.rest.setSponsorBlockSegments).toHaveBeenCalledWith(
+      "mock-session",
+      "1234567890",
+      manualSegs,
+    );
+
+    await provider.clearRemote(mockPlayer);
+    expect(mockPlayer.node.rest.clearSponsorBlock).toHaveBeenCalledWith(
+      "mock-session",
+      "1234567890",
+    );
+
+    // Client-side position polling must never fire for NodeLink nodes
+    expect(await provider.checkPosition(mockPlayer, 2000)).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // Emits SponsorBlockSegmentsLoadedEvent from NodeLink gateway packet
+    const manager = new EchoLink({
+      nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "nl-sb" }],
+      clientId: "bot-sb",
+      send: vi.fn(),
+    });
+    const node = manager.nodes.get("nl-sb");
+    if (!node) throw new Error("node missing");
+    node.connected = true;
+    node.sessionId = "sess-sb";
+    node.capabilities.registerFromInfo({ isNodelink: true });
+
+    const player = manager.createPlayer({ guildId: "1234567890" });
+    (player as any).sponsorBlockCategories = ["sponsor"];
+
+    const loadedSpy = vi.fn();
+    manager.on("sponsorBlockSegmentsLoaded", loadedSpy);
+
+    (manager as any).handleNodeRaw(node, {
+      op: "event",
+      type: "TrackStartEvent",
+      guildId: "1234567890",
+      track: new Track({
+        encoded: "enc-yt",
+        info: {
+          title: "YT Video",
+          author: "Creator",
+          length: 200000,
+          identifier: "dQw4w9WgXcQ",
+          isSeekable: true,
+          isStream: false,
+          uri: "https://youtube.com/watch?v=dQw4w9WgXcQ",
+          sourceName: "youtube",
+        },
+      }).toJSON(),
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    (manager as any).handleNodeRaw(node, {
+      op: "event",
+      type: "SponsorBlockSegmentsLoadedEvent",
+      guildId: "1234567890",
+      segments: manualSegs,
+    });
+    expect(loadedSpy).toHaveBeenCalledWith(player, manualSegs);
+    await manager.destroy();
   });
 });

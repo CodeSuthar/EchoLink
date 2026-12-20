@@ -31,9 +31,9 @@ class MyGuildPlayer extends Player {
 }
 
 // 2. Instantiate EchoLink with custom structure configuration
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [/* ... */],
-  sendToShard: (guildId, payload) => { /* ... */ },
+  send: (guildId, payload) => { /* ... */ },
   structures: {
     Player: MyGuildPlayer,
   },
@@ -62,7 +62,7 @@ class MyGuildPlayer extends Player {
 // 2. Instantiate EchoLink with custom structure configuration
 const echolink = new EchoLink<{ Player: typeof MyGuildPlayer }>(client, {
   nodes: [/* ... */],
-  sendToShard: (guildId: string, payload: unknown) => { /* ... */ },
+  send: (guildId: string, payload: unknown) => { /* ... */ },
   structures: {
     Player: MyGuildPlayer,
   },

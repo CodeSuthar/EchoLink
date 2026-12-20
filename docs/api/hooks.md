@@ -7,7 +7,7 @@ description: Built-in framework-independent access hooks for retrieving existing
 
 EchoLink supports accessing your `EchoLink` instance and its components through **three equivalent ways**, all returning the **exact same underlying object references**:
 
-1. **Approach 1 — Export and Import the `EchoLink` Instance (Recommended)**: Initialize `new EchoLink(client, options)` once in a dedicated module, export it, and import it directly (`manager.players`, `manager.players.get(guildId)`, `manager.nodes`).
+1. **Approach 1 — Export and Import the `EchoLink` Instance (Recommended)**: Initialize `new EchoLink(options)` once in a dedicated module, export it, and import it directly (`manager.players`, `manager.players.get(guildId)`, `manager.nodes`).
 2. **Approach 2 — Direct Convenience Hooks**: Call `usePlayerManager()`, `usePlayer(guildId)`, `useQueue(guildId)`, `useFilters(guildId)`, `useNodeManager()`, `useNode(id)`, and companion hooks anywhere without passing imports.
 3. **Approach 3 — Through `useEchoLink()`**: Retrieve the active `EchoLink` instance with `useEchoLink()` and traverse its API (`useEchoLink().players`, `useEchoLink().players.get(guildId)`, `useEchoLink().nodes`).
 
@@ -15,16 +15,10 @@ EchoLink supports accessing your `EchoLink` instance and its components through 
 Exporting and importing your `EchoLink` instance is the **primary recommended approach**. Hooks are an optional convenience layer built over EchoLink's existing class API.
 :::
 
-::: warning Note — Attaching Manager to the Discord Client Is Not Recommended
-Attaching the Manager directly to your Discord client (such as `client.manager = manager` or `client.echolink = manager`) is **not recommended**.
+::: tip Cycle-Free Client Attachment (`client.manager = manager`)
+Because EchoLink's core (`EchoLink`, `Player`, `Queue`, `Filters`, `Node`) is **strictly client-free** and connectors store `#client` inside ES private fields (`#connector`), attaching `client.manager = manager` is **completely safe** in `v1.1.0` and introduces **zero circular object references** during `JSON.stringify()`, logging, debugging, or object inspection.
 
-When the Manager or its associated components already hold references to the Discord client, attaching the Manager back onto `client` may introduce circular object references. This can cause issues during JSON serialization, `JSON.stringify()`, logging, debugging, object inspection, or persistence — for example:
-
-```text
-TypeError: Converting circular structure to JSON
-```
-
-Exporting and importing the Manager instance (Approach 1) or using EchoLink's built-in hooks (`useEchoLink()`, `usePlayer()`, `useQueue()`, etc.) avoids adding extra circular links onto your client instance.
+You can freely choose **module exports**, **`client.manager = manager`**, or EchoLink's **Access Hooks** (`useEchoLink()`, `createHooks(manager)`, `usePlayer()`, etc.) depending on your bot's architecture.
 :::
 
 ---
@@ -139,7 +133,7 @@ const sameNodes: NodeManager = activeManager.nodes;
 
 ### `useEchoLink()`
 
-Retrieves the currently active `EchoLink` instance registered by `new EchoLink(client, options)`.
+Retrieves the currently active `EchoLink` instance registered by `new EchoLink(options)`.
 
 - **Parameters:** *None*
 - **Returns:** `TEchoLink` (defaults to `EchoLink`).
@@ -522,35 +516,39 @@ const sameAutoplay = echolink.autoplay;
 
 ---
 
-## 🔒 Single-Instance Lifecycle
+## 🔀 Multi-Instance Support & Scoped Hooks
 
-EchoLink permits **one active `EchoLink` (`Manager`) instance at a time**, so hooks never require a client or manager target parameter:
+EchoLink supports **multiple concurrent `EchoLink` instances** in the same process while binding zero-argument hooks (`useEchoLink()`, `usePlayer()`, etc.) automatically to the primary active instance (promotable via `isDefaultInstance: true` or automatically upon `destroy()`):
 
 ::: code-group
 
 ```javascript [JavaScript]
-const { EchoLink, useEchoLink } = require("echolink.js");
+const { EchoLink, createHooks, useEchoLink } = require("echolink.js");
 
-const manager = new EchoLink(client, options);
+const manager = new EchoLink(options);
 console.log(useEchoLink() === manager); // true
 
-// Creating a second active instance throws until manager.destroy() is called:
-await manager.destroy();
+// For multi-bot or isolated test clusters, create instance-scoped hooks:
+const secondManager = new EchoLink(otherOptions);
+const { usePlayer: useSecondPlayer } = createHooks(secondManager);
 
-// Hooks throw after destroy(), and a fresh instance can now be constructed cleanly
-const nextManager = new EchoLink(client, options);
+await manager.destroy();
+// Remaining live manager is automatically promoted as default
+console.log(useEchoLink() === secondManager); // true
 ```
 
 ```typescript [TypeScript]
-import { EchoLink, useEchoLink } from "echolink.js";
+import { EchoLink, createHooks, useEchoLink } from "echolink.js";
 
-const manager = new EchoLink(client, options);
+const manager = new EchoLink(options);
 console.log(useEchoLink() === manager); // true
 
-// Call await manager.destroy() before replacing the active instance
-await manager.destroy();
+// Instance-scoped hooks bind directly without relying on global primary state:
+const secondManager = new EchoLink(otherOptions);
+const { usePlayer: useSecondPlayer } = createHooks(secondManager);
 
-const nextManager = new EchoLink(client, options);
+await manager.destroy();
+console.log(useEchoLink() === secondManager); // true
 ```
 
 :::

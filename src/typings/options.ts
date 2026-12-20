@@ -97,9 +97,6 @@ export interface PlayerLifecycleOptions {
   selfDeaf?: boolean;
 }
 
-/**
- * Default internal values for PlayerLifecycleOptions.
- */
 export const DEFAULT_PLAYER_LIFECYCLE_OPTIONS: Required<PlayerLifecycleOptions> = {
   autoDestroyOnIdle: true,
   idleTimeout: 180000,
@@ -112,6 +109,109 @@ export const DEFAULT_PLAYER_LIFECYCLE_OPTIONS: Required<PlayerLifecycleOptions> 
   selfDeaf: true,
 };
 
+export type CrossfadeCurve =
+  | "linear"
+  | "sine"
+  | "sinusoidal"
+  | "scurve"
+  | "s-curve"
+  | "exponential"
+  | "logarithmic";
+
+export type CrossfadeMode = "preload" | "stream" | "smart";
+
+export interface CrossfadeOptions {
+  enabled?: boolean;
+  duration?: number;
+  curve?: CrossfadeCurve;
+  mode?: CrossfadeMode;
+  minBufferMs?: number;
+  bufferMs?: number;
+}
+
+export type TapeCurve =
+  | "linear"
+  | "exponential"
+  | "sinusoidal"
+  | "scurve"
+  | "s-curve"
+  | "quadratic";
+
+export type TapeEffectType = "tape" | "volume" | "both" | "scratch";
+
+export interface TapeTriggers {
+  pause?: boolean;
+  resume?: boolean;
+  trackStart?: boolean;
+  trackEnd?: boolean;
+  trackStop?: boolean;
+  seek?: boolean;
+}
+
+export interface TapeEffectOptions {
+  enabled?: boolean;
+  duration?: number;
+  curve?: TapeCurve;
+  type?: TapeEffectType;
+  onPause?: boolean;
+  onResume?: boolean;
+  onTrackStart?: boolean;
+  onTrackEnd?: boolean;
+  onTrackStop?: boolean;
+  onSeek?: boolean;
+}
+
+export interface TapeOptions {
+  enabled?: boolean;
+  duration?: number;
+  curve?: TapeCurve;
+  type?: TapeEffectType;
+  tapeUp?: TapeEffectOptions | boolean;
+  tapeDown?: TapeEffectOptions | boolean;
+}
+
+export type EffectExecutionMode = "native" | "fallback" | "disabled";
+export type EffectRuntimePhase =
+  | "idle"
+  | "crossfading"
+  | "fading-in"
+  | "fading-out"
+  | "tape-down"
+  | "tape-up";
+
+export interface CrossfadeState {
+  enabled: boolean;
+  duration: number;
+  curve: CrossfadeCurve;
+  mode: CrossfadeMode;
+  minBufferMs: number;
+  bufferMs: number;
+  supportedNatively: boolean;
+  executionMode: EffectExecutionMode;
+  preloadedTrack: ITrack | null;
+}
+
+export interface TapeDirectionState {
+  enabled: boolean;
+  duration: number;
+  curve: TapeCurve;
+  type: TapeEffectType;
+  triggers: Required<TapeTriggers>;
+  supportedNatively: boolean;
+  executionMode: EffectExecutionMode;
+}
+
+export interface PlayerEffectsState {
+  backend: "nodelink" | "lavalink";
+  phase: EffectRuntimePhase;
+  crossfade: CrossfadeState;
+  tapeUp: TapeDirectionState;
+  tapeDown: TapeDirectionState;
+  limitations: string[];
+  lastError: string | null;
+  lastWarning: string | null;
+}
+
 export interface PlayerCreateOptions extends PlayerLifecycleOptions {
   guildId: string;
   voiceChannelId?: string | null;
@@ -122,9 +222,13 @@ export interface PlayerCreateOptions extends PlayerLifecycleOptions {
   nodeStrategy?: NodeSelectionStrategy;
   fairPlay?: boolean;
   fairPlayOptions?: FairPlayOptions;
-  autoLeave?: boolean;
+  crossfade?: CrossfadeOptions | boolean;
+  tapeUp?: TapeEffectOptions | boolean;
+  tapeDown?: TapeEffectOptions | boolean;
+  tape?: TapeOptions | boolean;
+  loudnessNormalizer?: boolean;
+  ducking?: boolean;
   data?: Record<string, unknown>;
-  client?: any;
 }
 
 export interface GuildShardPayload {
@@ -140,6 +244,7 @@ export interface GuildShardPayload {
 export type SearchPlatform =
   | "youtube"
   | "ytsearch"
+  | "ytrec"
   | "youtubemusic"
   | "ytmsearch"
   | "ytm"
@@ -147,10 +252,15 @@ export type SearchPlatform =
   | "scsearch"
   | "spotify"
   | "spsearch"
+  | "sprec"
   | "applemusic"
   | "amsearch"
+  | "amrec"
+  | "amazonmusic"
+  | "azsearch"
   | "deezer"
   | "dzsearch"
+  | "dzrec"
   | "yandexmusic"
   | "ymsearch"
   | "jiosaavn"
@@ -169,19 +279,40 @@ export type SearchPlatform =
   | "qbsearch"
   | "anghami"
   | "agsearch"
+  | "gaana"
+  | "gaanasearch"
+  | "googledrive"
+  | "gdsearch"
+  | "lastfm"
+  | "lfsearch"
+  | "mixcloud"
+  | "mcsearch"
+  | "ncsearch"
+  | "nicovideo"
+  | "shazam"
+  | "shsearch"
+  | "szsearch"
   | "bilibili"
   | "flowery"
   | "ftts"
   | "google-tts"
   | "gtts"
+  | "speak"
+  | "search"
   | "local"
   | (string & {});
 
-export interface ManagerOptions<S extends StructureConfig = StructureConfig>
+export interface EchoLinkOptions<S extends StructureConfig = StructureConfig>
   extends PlayerLifecycleOptions {
+  /** Audio server nodes to manage. */
   nodes: NodeOptions[];
-  sendToShard?: (guildId: string, payload: GuildShardPayload) => void;
+  /** Bot Discord user ID (17-20 digit snowflake). Required unless supplied to init(clientId) or via a connector. */
+  clientId?: string;
+  /** Sends gateway OP 4 payloads to Discord shards for the target guild. */
+  send?: (guildId: string, payload: GuildShardPayload) => void;
+  /** Optional gateway connector/adapter for Discord client libraries. */
   connector?: Connector;
+  /** Custom Player/Queue/Filters/Node subclasses. */
   structures?: S;
   queueOptions?: QueueOptions;
   defaultSearchPlatform?: SearchPlatform;
@@ -193,4 +324,13 @@ export interface ManagerOptions<S extends StructureConfig = StructureConfig>
   nodeSelectionStrategy?: NodeSelectionStrategy<ExtractNode<S>>;
   nodeOptions?: NodeManagerOptions<ExtractNode<S>>;
   playerOptions?: PlayerLifecycleOptions;
+  crossfade?: CrossfadeOptions | boolean;
+  tapeUp?: TapeEffectOptions | boolean;
+  tapeDown?: TapeEffectOptions | boolean;
+  tape?: TapeOptions | boolean;
+  /** Automatically set as default instance for zero-argument hooks (default: true when primary). */
+  isDefaultInstance?: boolean;
 }
+
+/** Alias for `EchoLinkOptions`. */
+export type ManagerOptions<S extends StructureConfig = StructureConfig> = EchoLinkOptions<S>;

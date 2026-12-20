@@ -1,4 +1,4 @@
-import type { ITrack, ITrackInfo } from "./contracts.ts";
+import type { ITrack } from "./contracts.ts";
 
 export type LoadType = "track" | "playlist" | "search" | "empty" | "error";
 
@@ -96,4 +96,50 @@ export interface PlayerStatePayload {
   position: number;
   connected: boolean;
   ping: number;
+}
+
+export interface MixLayer {
+  id: string;
+  track: ITrack;
+  volume: number;
+  position?: number;
+  startTime?: number;
+}
+
+export interface SponsorBlockSegment {
+  category: string;
+  actionType: string;
+  start: number;
+  end: number;
+  uuid: string;
+}
+
+export interface SponsorBlockConfig {
+  enabled?: boolean;
+  categories?: string[];
+  actionTypes?: string[];
+  skipMarginMs?: number;
+}
+
+export interface SponsorBlockState {
+  enabled: boolean;
+  categories: string[];
+  actionTypes: string[];
+  skipMarginMs: number;
+  segments: SponsorBlockSegment[];
+  lastSkippedUuid?: string | null;
+}
+
+export interface ChapterThumbnail {
+  url: string;
+  width: number;
+  height: number;
+}
+
+export interface ChapterItem {
+  title: string;
+  startTime: number;
+  endTime?: number;
+  duration?: number;
+  thumbnails?: ChapterThumbnail[];
 }

@@ -1,8 +1,8 @@
 /**
  * EchoLink - Core Interface Contracts
  *
- * Decoupled base interfaces that prevent circular generic constraints while
- * providing a foundation for cross-class type propagation.
+ * Decoupled, strictly client-free base interfaces enabling modular cross-class
+ * TypeScript propagation without Discord library coupling.
  */
 
 import type {
@@ -11,8 +11,22 @@ import type {
   PlayerPauseReason,
   PlayerResumeReason,
 } from "./events.ts";
-import type { PlayerLifecycleOptions } from "./options.ts";
-import type { NodeInfo, NodeStats } from "./protocol.ts";
+import type {
+  CrossfadeOptions,
+  CrossfadeState,
+  PlayerEffectsState,
+  PlayerLifecycleOptions,
+  TapeDirectionState,
+  TapeEffectOptions,
+  TapeOptions,
+} from "./options.ts";
+import type {
+  ChapterItem,
+  NodeInfo,
+  NodeStats,
+  SponsorBlockConfig,
+  SponsorBlockState,
+} from "./protocol.ts";
 
 export interface ITrackInfo {
   identifier: string;
@@ -75,7 +89,7 @@ export interface IQueue {
   sortByAuthor(): this;
   sortByDuration(): this;
   next(): ITrack | null;
-  setRepeatMode(mode: any): void;
+  setRepeatMode(mode: any): this;
 }
 
 export interface INode {
@@ -84,6 +98,7 @@ export interface INode {
   readonly host: string;
   readonly port: number;
   readonly secure: boolean;
+  readonly options?: { password?: string };
   readonly connected: boolean;
   readonly isNodeLink: boolean;
   sessionId: string | null;
@@ -95,23 +110,36 @@ export interface INode {
 
 export interface IPlayer {
   readonly manager: IManager;
-  client?: any;
   node: INode;
   readonly queue: IQueue;
   readonly current: ITrack | null;
   readonly previous: ITrack[];
-  readonly loop: string;
+  readonly repeatMode: string;
   readonly data: Record<string, unknown>;
   customData: Record<string, unknown>;
   readonly guildId: string;
-  guild?: any;
   voiceChannelId: string | null;
   textChannelId: string | null;
-  voiceChannel?: any;
-  textChannel?: any;
-  resolveChannels(): Promise<{ guild?: any; textChannel?: any; voiceChannel?: any }>;
   filters: any;
   setFilters(filters?: any): Promise<any>;
+  readonly crossfade?: CrossfadeState;
+  readonly tapeUp?: TapeDirectionState;
+  readonly tapeDown?: TapeDirectionState;
+  setCrossfade?(options?: CrossfadeOptions | boolean): Promise<any>;
+  enableCrossfade?(options?: Omit<CrossfadeOptions, "enabled">): Promise<any>;
+  disableCrossfade?(): Promise<any>;
+  setTapeUp?(options?: TapeEffectOptions | boolean): Promise<any>;
+  enableTapeUp?(options?: Omit<TapeEffectOptions, "enabled">): Promise<any>;
+  disableTapeUp?(): Promise<any>;
+  setTapeDown?(options?: TapeEffectOptions | boolean): Promise<any>;
+  enableTapeDown?(options?: Omit<TapeEffectOptions, "enabled">): Promise<any>;
+  disableTapeDown?(): Promise<any>;
+  setTape?(options?: TapeOptions | boolean): Promise<any>;
+  getEffectsState?(): PlayerEffectsState;
+  loadChapters?(encodedTrack?: string): Promise<ChapterItem[]>;
+  setSponsorBlock?(
+    categoriesOrConfig: string[] | SponsorBlockConfig,
+  ): Promise<SponsorBlockState | null>;
   playing: boolean;
   paused: boolean;
   volume: number;
@@ -120,9 +148,6 @@ export interface IPlayer {
   autoPlay: boolean;
   autoplay: boolean;
   setAutoPlay(enable?: boolean): any;
-  autoLeave: boolean;
-  setAutoLeave(enable?: boolean): any;
-  // Lifecycle options & states
   autoDestroyOnIdle: boolean;
   idleTimeout: number;
   autoDestroyOnEmpty: boolean;
@@ -174,15 +199,9 @@ export interface IPlayer {
   shuffle(): this;
   setVolume(volume: number): Promise<any>;
   setRepeatMode(mode: any): this;
-  setLoop(mode: any): this;
   set(key: string, value: unknown): this;
   get<T = unknown>(key: string): T | undefined;
-  setData(key: string, value: unknown): this;
-  getData<T = unknown>(key: string): T | undefined;
-  clearData(key: string): this;
-  setTrackMessage?(options: { guildId?: string; messageId: string }): Promise<void>;
-  getTrackMessage?(guildId?: string): Promise<string | undefined>;
-  clearTrackMessage?(guildId?: string): Promise<void>;
+  delete(key: string): boolean;
   toggleMute(): Promise<this>;
   toggleDeaf(): Promise<this>;
   setVoiceChannelId(channelId: string): this;
@@ -195,11 +214,9 @@ export interface IPlayerManager<P extends IPlayer = IPlayer> {
   readonly manager: IManager;
   readonly size: number;
   readonly all: P[];
-  readonly toArray: P[];
   readonly playingPlayers: P[];
   readonly idlePlayers: P[];
   readonly pausedPlayers: P[];
-  readonly players: this;
   get(guildId: string): P | undefined;
   has(guildId: string): boolean;
   set(guildId: string, player: P): this;
@@ -212,7 +229,7 @@ export interface IPlayerManager<P extends IPlayer = IPlayer> {
 }
 
 export interface IManager {
-  client: any;
+  clientId: string | null;
   readonly players: IPlayerManager;
   readonly nodes: any;
   createPlayer(options: any): any;

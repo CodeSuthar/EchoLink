@@ -86,6 +86,9 @@ await samePlayer?.pause();
 | `pausedByEmpty` | `boolean` | Whether playback was paused due to an empty voice channel. |
 | `manuallyPaused` | `boolean` | Whether playback was explicitly paused by a user/command. |
 | `fairPlay` | `boolean` | Whether FairPlay round-robin queue interleaving is active. |
+| `crossfade` | `CrossfadeState` | Current Crossfade configuration, backend mode, and preloaded `nextTrack` state. |
+| `tapeUp` | `TapeDirectionState` | Current Tape Up (spin-up) configuration and backend execution mode. |
+| `tapeDown` | `TapeDirectionState` | Current Tape Down (spin-down) configuration and backend execution mode. |
 | `autoPlay` / `autoplay` | `boolean` | Whether automatic track recommendation is active. |
 | `autoLeave` | `boolean` | Alias for `autoDestroyOnIdle`. |
 | `autoDestroyOnIdle` | `boolean` | Auto-destroys player after idle timeout. |
@@ -448,7 +451,7 @@ await player.setVolume(120);
 
 ---
 
-### `setRepeatMode(mode)` / `setLoop(mode)`
+### `setRepeatMode(mode)`
 Configures the repeat mode for playback:
 - `"off"`: Normal linear playback.
 - `"track"`: Continuously replays the current song.
@@ -558,6 +561,109 @@ await player.setFilters();
 
 ---
 
+### Crossfade, Tape Up & Tape Down
+
+EchoLink manages **Crossfade**, **Tape Up**, and **Tape Down** automatically based on the connected audio server's capabilities (`node.isNodeLink` / `node.capabilities`):
+
+- **NodeLink (Primary Native Backend):**
+  - **Crossfade:** Sends native `crossfade` and `nextTrack` payloads via `PATCH /v4/sessions/{id}/players/{guildId}` so NodeLink mixes both PCM streams simultaneously through its `CrossfadeController` and keeps `nextTrack` synchronized with queue changes.
+  - **Tape Up & Tape Down:** Sends native `fading` (`type: "tape"`) payloads so NodeLink's in-stream `TapeTransformer` executes smooth cubic Hermite resampling ramps on `pause`, `resume`, and optional lifecycle triggers (`trackStart`, `trackEnd`, `trackStop`, `seek`).
+- **Standard Lavalink v4 (Fallback Backend):**
+  - **Crossfade:** Standard Lavalink supports only one active track per guild (`track`), with no `nextTrack`, `crossfade`, or dual-stream mixing. EchoLink falls back to a sequential volume fade-out before track end and volume fade-in on the next track while preserving `player.volume`.
+  - **Tape Up & Tape Down:** Standard Lavalink lacks `fading` / `TapeTransformer`, so EchoLink falls back to stepped `filters.timescale` updates while preserving unrelated active filters and baseline timescale presets.
+
+#### `setCrossfade(options)` / `enableCrossfade(options?)` / `disableCrossfade()`
+Configures, enables, or disables Crossfade transitions.
+
+::: code-group
+
+```javascript [JavaScript]
+await player.enableCrossfade({
+  duration: 5000,
+  curve: "sinusoidal", // "linear" | "sine" | "sinusoidal" | "scurve" | "exponential" | "logarithmic"
+  mode: "preload",     // NodeLink only: "preload" | "stream" | "smart"
+});
+
+// Disable while preserving configured duration and curve
+await player.disableCrossfade();
+```
+
+```typescript [TypeScript]
+import type { CrossfadeOptions } from "echolink.js";
+
+const options: CrossfadeOptions = {
+  enabled: true,
+  duration: 5000,
+  curve: "sinusoidal",
+  mode: "preload",
+};
+
+await player.setCrossfade(options);
+await player.disableCrossfade();
+```
+
+:::
+
+> [!NOTE]
+> - On NodeLink, `crossfade` is attached when a track stream starts; if enabled mid-track on a player that started with Crossfade disabled, the first overlap applies starting on the next track transition.
+> - Live streams without finite duration (`isStream: true`) skip preloading and pre-end transitions on both NodeLink and Lavalink.
+> - NodeLink's REST crossfade validator normalizes non-sinusoidal curves other than `"linear"` and `"sine"` to `"sinusoidal"`.
+
+#### `setTapeUp(options)` / `setTapeDown(options)` / `setTape(options)`
+Configures **Tape Up** (spin-up on resume/start/seek) and **Tape Down** (spin-down on pause/stop/end) independently or together.
+
+::: code-group
+
+```javascript [JavaScript]
+// Configure Tape Down (pause) and Tape Up (resume) separately
+await player.enableTapeDown({ duration: 500, curve: "sinusoidal", onPause: true });
+await player.enableTapeUp({ duration: 600, curve: "sinusoidal", onResume: true });
+
+// Or configure both together
+await player.setTape({
+  enabled: true,
+  duration: 500,
+  curve: "linear",
+});
+
+await player.disableTapeDown();
+await player.disableTapeUp();
+```
+
+```typescript [TypeScript]
+await player.enableTapeDown({ duration: 500, curve: "sinusoidal", onPause: true });
+await player.enableTapeUp({ duration: 600, curve: "sinusoidal", onResume: true });
+
+await player.setTape({
+  enabled: true,
+  duration: 500,
+  curve: "linear",
+});
+```
+
+:::
+
+#### `getEffectsState()`
+Reads the full runtime snapshot for Crossfade, Tape Up, Tape Down, active execution phase, backend capabilities, and any backend-specific limitations.
+
+::: code-group
+
+```javascript [JavaScript]
+const state = player.getEffectsState();
+console.log(state.backend, state.phase, state.crossfade.executionMode, state.limitations);
+```
+
+```typescript [TypeScript]
+import type { PlayerEffectsState } from "echolink.js";
+
+const state: PlayerEffectsState = player.getEffectsState();
+console.log(state.backend, state.phase, state.crossfade.executionMode, state.limitations);
+```
+
+:::
+
+---
+
 ### `getLyrics(lang)`
 Retrieves time-stamped, synchronized lyrics for the currently playing track via NodeLink or LRCLIB.
 
@@ -652,14 +758,13 @@ await player.destroy();
 | `search` | `search(query, requester?)` | `Promise<SearchResult>` | Convenience delegator to `player.manager.search(query, requester)`. |
 | `toggleMute` | `toggleMute()` | `Promise<this>` | Toggles `selfMute` and re-dispatches OP 4 voice state update. |
 | `toggleDeaf` | `toggleDeaf()` | `Promise<this>` | Toggles `selfDeaf` and re-dispatches OP 4 voice state update. |
-| `setAutoLeave` | `setAutoLeave(enable?)` | `this` | Enables or disables idle auto-destruction (`autoDestroyOnIdle`). |
-| `resolveChannels` | `resolveChannels()` | `Promise<{ guild?; textChannel?; voiceChannel? }>` | Fetches guild/channel objects via the attached Discord client. |
-| `set` / `setData` | `setData(key, value)` | `this` | Stores custom per-player metadata in `player.customData`. |
-| `get` / `getData` | `getData<T>(key)` | `T \| undefined` | Reads custom metadata by key. |
-| `clearData` | `clearData(key)` | `this` | Removes a metadata key from `player.customData`. |
-| `setTrackMessage` | `setTrackMessage({ messageId })` | `Promise<void>` | Stores the active now-playing message ID in player data. |
-| `getTrackMessage` | `getTrackMessage()` | `Promise<string \| undefined>` | Retrieves the stored now-playing message ID. |
-| `clearTrackMessage` | `clearTrackMessage()` | `Promise<void>` | Clears the stored now-playing message ID. |
+| `setVoiceChannelId` | `setVoiceChannelId(id)` | `this` | Updates `player.voiceChannelId`, clears stale occupancy cache, and re-evaluates. |
+| `setTextChannelId` | `setTextChannelId(id)` | `this` | Updates `player.textChannelId` cleanly using raw Discord channel IDs. |
+| `set` | `set(key, value)` | `this` | Stores custom per-player metadata in `player.data`. |
+| `get` | `get<T>(key)` | `T \| undefined` | Reads custom metadata by key. |
+| `delete` | `delete(key)` | `boolean` | Removes a metadata key from `player.data`. |
+| `loadChapters` | `loadChapters(encodedTrack?)` | `Promise<ChapterItem[]>` | **NodeLink only:** Fetches embedded chapter timestamps for the track. |
 | `subscribeLyrics` | `subscribeLyrics()` | `Promise<void>` | Starts real-time synchronized `lyricsLine` emissions for the active track. |
-| `mix` | `mix(channels)` | `Promise<unknown>` | **NodeLink only:** Mixes auxiliary audio streams into this player. |
+| `mixer` | `AudioMixer` property | `AudioMixer` | **NodeLink only:** Adds, updates volume (`0..1`), lists, and removes audio mix layers. |
+| `voice.createReceiver` | `voice.createReceiver(opts?)` | `VoiceReceiver` | **NodeLink only:** Opens binary WebSocket relay to receive user audio frames (`opus`/`ogg`/`pcm_s16le`). |
 | `updateVoiceChannelOccupancy` | `updateVoiceChannelOccupancy(countOrOpts?)` | `Promise<void> \| void` | Evaluates channel human occupancy and triggers pause/resume/empty timers. |

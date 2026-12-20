@@ -77,7 +77,7 @@ const client = new Client({
 });
 
 // Initialize EchoLink with the DiscordJS connector
-const manager = new EchoLink(client, {
+const manager = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.DiscordJS(client),
 });
@@ -107,7 +107,7 @@ const options: ManagerOptions = {
   connector: new Connectors.DiscordJS(client),
 };
 
-const manager: EchoLink = new EchoLink(client, options);
+const manager: EchoLink = new EchoLink(options);
 
 manager.on("nodeConnect", (node: Node) => {
   console.log(`Connected to audio node: ${node.identifier}`);
@@ -145,7 +145,7 @@ const client = new Client({
 });
 
 // Initialize EchoLink Manager
-const manager = new EchoLink(client, {
+const manager = new EchoLink({
   nodes: [
     {
       host: "localhost",
@@ -154,7 +154,7 @@ const manager = new EchoLink(client, {
       secure: false,
     },
   ],
-  sendToShard: (guildId, payload) => {
+  send: (guildId, payload) => {
     const guild = client.guilds.cache.get(guildId);
     guild?.shard.send(payload);
   },
@@ -206,13 +206,13 @@ const options: ManagerOptions = {
       secure: false,
     },
   ],
-  sendToShard: (guildId: string, payload: any) => {
+  send: (guildId: string, payload: any) => {
     const guild = client.guilds.cache.get(guildId);
     guild?.shard.send(payload);
   },
 };
 
-const manager = new EchoLink(client, options);
+const manager = new EchoLink(options);
 
 client.on("raw", (packet: any) => manager.handleVoiceUpdate(packet));
 
@@ -250,7 +250,7 @@ The primary recommended approach is to initialize `EchoLink` once in a dedicated
 const { EchoLink, Connectors } = require("echolink.js");
 const { client } = require("./client");
 
-const manager = new EchoLink(client, {
+const manager = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.DiscordJS(client),
 });
@@ -276,7 +276,7 @@ const player =
 import { EchoLink, Connectors } from "echolink.js";
 import { client } from "./client.js";
 
-export const manager = new EchoLink(client, {
+export const manager = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.DiscordJS(client),
 });
@@ -305,8 +305,8 @@ As an optional convenience layer, EchoLink provides framework-independent access
 2. **Direct convenience hook**: `usePlayerManager()`, `usePlayer(guildId)`, `useQueue(guildId)`, `useFilters(guildId)`, `useNodeManager()`
 3. **Through `useEchoLink()`**: `useEchoLink().players`, `useEchoLink().players.get(guildId)`, `useEchoLink().nodes`
 
-> **Not Recommended — Attaching to the Discord Client (`client.manager = manager`):**
-> Attaching the Manager directly onto your Discord client (for example `client.manager = manager`) is **not recommended**, because it may introduce circular object references when EchoLink or its components already hold a reference to the client. This can lead to errors such as `TypeError: Converting circular structure to JSON` during `JSON.stringify()`, logging, debugging, object inspection, or persistence. Prefer exporting and importing `manager` (Approach 1) or using EchoLink's built-in hooks (Approaches 2 & 3).
+> **Attaching to Your Discord Client (`client.manager = manager`):**
+> Because EchoLink's core is **strictly client-free** (storing zero `client` reference on `EchoLink` or `Player`, with gateway adapters holding `#client` privately), attaching `client.manager = manager` is completely safe and creates **zero circular object references** during `JSON.stringify()`, logging, debugging, or inspection. Prefer whichever pattern fits your codebase best: module export/import (Approach 1), `client.manager = manager`, or EchoLink's built-in hooks (`useEchoLink()`, `createHooks(manager)`).
 
 ::: code-group
 
@@ -773,9 +773,9 @@ class CustomPlayer extends Player {
   }
 }
 
-const manager = new EchoLink(client, {
+const manager = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
-  sendToShard: () => {},
+  send: () => {},
   structures: {
     Player: CustomPlayer,
   },
@@ -801,7 +801,7 @@ class CustomPlayer extends Player {
 
 const manager = new EchoLink<{ Player: typeof CustomPlayer }>(client, {
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
-  sendToShard: () => {},
+  send: () => {},
   structures: {
     Player: CustomPlayer,
   },

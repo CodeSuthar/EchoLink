@@ -67,7 +67,7 @@ const client = new Client({
 });
 
 // 2. Initialize EchoLink Manager
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [
     {
       name: "Main-NodeLink",
@@ -78,7 +78,7 @@ const echolink = new EchoLink(client, {
     },
   ],
   defaultSearchPlatform: "ytsearch",
-  sendToShard: (guildId, payload) => {
+  send: (guildId, payload) => {
     const guild = client.guilds.cache.get(guildId);
     if (guild) guild.shard.send(payload);
   },
@@ -99,14 +99,14 @@ echolink.on("nodeError", (node, error) => {
 });
 
 echolink.on("trackStart", (player, track) => {
-  const channel = player.textChannel;
+  const channel = client.channels.cache.get(player.textChannelId);
   if (channel) {
     channel.send(`🎶 Now playing: **${track.title}** by **${track.author}**`);
   }
 });
 
 echolink.on("queueEnd", (player) => {
-  const channel = player.textChannel;
+  const channel = client.channels.cache.get(player.textChannelId);
   if (channel) {
     channel.send("⏹️ Queue has concluded.");
   }
@@ -229,7 +229,7 @@ const client = new Client({
 });
 
 // 2. Initialize EchoLink with the DiscordJS connector (auto voice routing & ready handling)
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [
     {
       name: "Main-NodeLink",
@@ -253,14 +253,14 @@ echolink.on("nodeError", (node, error) => {
 });
 
 echolink.on("trackStart", (player, track: Track) => {
-  const channel = player.textChannel;
+  const channel = client.channels.cache.get(player.textChannelId);
   if (channel) {
     channel.send(`🎶 Now playing: **${track.title}** by **${track.author}**`);
   }
 });
 
 echolink.on("queueEnd", (player) => {
-  const channel = player.textChannel;
+  const channel = client.channels.cache.get(player.textChannelId);
   if (channel) {
     channel.send("⏹️ Queue has concluded.");
   }
@@ -327,9 +327,7 @@ client.login(process.env.DISCORD_TOKEN);
 :::
 
 ::: info Using EchoLink Across Separate Command Files
-When splitting commands into separate files, export your initialized `EchoLink` instance from a dedicated module and import it wherever needed (primary recommended approach), or use EchoLink's built-in [Access & Action Hooks](/api/hooks.md) (`useEchoLink()`, `usePlayer()`, `createPlayer()`, `destroyPlayer()`, `search()`, `useQueue()`, `useTrack()`, `useFilters()`) as a convenience layer.
-
-Attaching the Manager directly onto your Discord client (such as `client.manager = manager`) is **not recommended**, because it may introduce circular object references and issues during `JSON.stringify()`, logging, debugging, object inspection, or persistence.
+When splitting commands into separate files, you can safely attach **`client.manager = manager`** (EchoLink `v1.1.0` holds no client reference in its core, guaranteeing zero circular references), export your `EchoLink` instance from a module, or use EchoLink's built-in [Access & Action Hooks](/api/hooks.md) (`useEchoLink()`, `usePlayer()`, `createPlayer()`, `destroyPlayer()`, `search()`, `useQueue()`, `useTrack()`, `useFilters()`).
 
 ::: code-group
 ```javascript [JavaScript (1 — Export / Import)]

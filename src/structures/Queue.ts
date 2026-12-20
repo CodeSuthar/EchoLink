@@ -374,10 +374,12 @@ export class Queue<TPlayer extends IPlayer = IPlayer> implements IQueue {
   /** Sets repeat mode ("off", "track", "queue") */
   public setRepeatMode(mode: RepeatMode): this {
     this.repeatMode = mode;
+    (this.player as any)?._onQueueChanged?.();
     return this;
   }
 
   private syncStore(): void {
     this.store.set(this.player.guildId, this.tracks).catch(() => {});
+    (this.player as any)?._onQueueChanged?.();
   }
 }

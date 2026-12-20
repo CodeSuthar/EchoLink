@@ -1,8 +1,8 @@
 /**
  * EchoLink - WebSocket Client
  *
- * Manages the persistent WebSocket connection to the audio server (NodeLink / Lavalink).
- * Handles heartbeats, latency metrics, session resumption, and automatic reconnection.
+ * Manages the persistent WebSocket connection to NodeLink or Lavalink servers.
+ * Handles heartbeats, pong timeouts, latency metrics, session resumption, and backoff reconnection.
  */
 
 import { WebSocket as WsClient } from "ws";
@@ -16,6 +16,7 @@ export interface WebSocketEvents {
   error: (error: Error) => void;
   message: (data: Record<string, unknown>) => void;
   ready: (sessionId: string, resumed: boolean) => void;
+  reconnecting: (attempt: number, delayMs: number) => void;
   debug: (message: string) => void;
 }
 
@@ -26,10 +27,13 @@ export class WebSocket extends TypedEmitter<WebSocketEvents> {
   private reconnectAttempts = 0;
   private reconnectTimeout: NodeJS.Timeout | null = null;
   private pingInterval: NodeJS.Timeout | null = null;
+  private pongTimeout: NodeJS.Timeout | null = null;
   private pingStartTime = 0;
+  private pongReceived = true;
   private _latency = -1;
   private _sessionId: string | null = null;
   private _resumed = false;
+  private _userId: string | null = null;
   private isDestroyed = false;
 
   constructor(options: NodeOptions) {
@@ -51,12 +55,19 @@ export class WebSocket extends TypedEmitter<WebSocketEvents> {
     return this._sessionId;
   }
 
+  public set sessionId(id: string | null) {
+    this._sessionId = id;
+  }
+
   public get resumed(): boolean {
     return this._resumed;
   }
 
-  /** Initiates WebSocket connection to the node */
+  /** Initiates WebSocket connection to the audio node with required `User-Id` header. */
   public connect(userId?: string): void {
+    if (userId) {
+      this._userId = userId;
+    }
     if (this.connected || this.isDestroyed) return;
 
     this.emit("debug", `[WebSocket] Connecting to ${this.url}`);
@@ -67,8 +78,8 @@ export class WebSocket extends TypedEmitter<WebSocketEvents> {
       "Client-Name": DEFAULT_USER_AGENT,
     };
 
-    if (userId) {
-      headers["User-Id"] = userId;
+    if (this._userId) {
+      headers["User-Id"] = this._userId;
     }
 
     if (this._sessionId) {
@@ -90,7 +101,7 @@ export class WebSocket extends TypedEmitter<WebSocketEvents> {
     }
   }
 
-  /** Sends a JSON payload to the audio node */
+  /** Sends a JSON payload to the audio node. */
   public send(payload: unknown): boolean {
     if (!this.connected || !this.socket) {
       return false;
@@ -99,7 +110,7 @@ export class WebSocket extends TypedEmitter<WebSocketEvents> {
     return true;
   }
 
-  /** Disconnects and destroys the connection */
+  /** Permanently closes and cleans up the connection. */
   public disconnect(code = 1000, reason = "EchoLink Destroyed"): void {
     this.isDestroyed = true;
     this.cleanup();
@@ -111,6 +122,7 @@ export class WebSocket extends TypedEmitter<WebSocketEvents> {
 
   private handleOpen(): void {
     this.reconnectAttempts = 0;
+    this.pongReceived = true;
     this.startHeartbeat();
     this.emit("debug", "[WebSocket] Connection opened successfully");
     this.emit("open");
@@ -140,6 +152,7 @@ export class WebSocket extends TypedEmitter<WebSocketEvents> {
 
   private handleClose(code: number, reason: string): void {
     this.cleanup();
+    this.socket = null;
     this.emit("debug", `[WebSocket] Closed (Code: ${code}, Reason: ${reason})`);
     this.emit("close", code, reason);
 
@@ -154,6 +167,11 @@ export class WebSocket extends TypedEmitter<WebSocketEvents> {
   }
 
   private handlePong(): void {
+    this.pongReceived = true;
+    if (this.pongTimeout) {
+      clearTimeout(this.pongTimeout);
+      this.pongTimeout = null;
+    }
     if (this.pingStartTime > 0) {
       this._latency = Date.now() - this.pingStartTime;
     }
@@ -162,17 +180,42 @@ export class WebSocket extends TypedEmitter<WebSocketEvents> {
   private startHeartbeat(): void {
     this.stopHeartbeat();
     this.pingInterval = setInterval(() => {
-      if (this.connected && this.socket) {
-        this.pingStartTime = Date.now();
-        this.socket.ping();
+      if (!this.connected || !this.socket) return;
+
+      if (!this.pongReceived) {
+        this.emit("debug", "[WebSocket] Heartbeat pong timeout; closing stale socket.");
+        this.socket.terminate();
+        return;
+      }
+
+      this.pongReceived = false;
+      this.pingStartTime = Date.now();
+      this.socket.ping();
+
+      if (this.pongTimeout) clearTimeout(this.pongTimeout);
+      this.pongTimeout = setTimeout(() => {
+        if (!this.pongReceived && this.connected && this.socket) {
+          this.emit("debug", "[WebSocket] No pong within 5000ms; terminating socket.");
+          this.socket.terminate();
+        }
+      }, 5000);
+      if (typeof this.pongTimeout.unref === "function") {
+        this.pongTimeout.unref();
       }
     }, 15000);
+    if (typeof this.pingInterval.unref === "function") {
+      this.pingInterval.unref();
+    }
   }
 
   private stopHeartbeat(): void {
     if (this.pingInterval) {
       clearInterval(this.pingInterval);
       this.pingInterval = null;
+    }
+    if (this.pongTimeout) {
+      clearTimeout(this.pongTimeout);
+      this.pongTimeout = null;
     }
   }
 
@@ -191,6 +234,7 @@ export class WebSocket extends TypedEmitter<WebSocketEvents> {
       "debug",
       `[WebSocket] Scheduling reconnect attempt #${this.reconnectAttempts} in ${delay}ms`,
     );
+    this.emit("reconnecting", this.reconnectAttempts, delay);
 
     this.reconnectTimeout = setTimeout(() => {
       this.connect();

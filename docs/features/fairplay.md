@@ -94,7 +94,7 @@ To make FairPlay the default for all newly created players:
 ```javascript [JavaScript]
 const { EchoLink } = require("echolink.js");
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [/* ... */],
   defaultFairPlay: true,
 });
@@ -108,7 +108,7 @@ const options: ManagerOptions = {
   defaultFairPlay: true,
 };
 
-const echolink = new EchoLink(client, options);
+const echolink = new EchoLink(options);
 ```
 
 :::

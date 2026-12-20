@@ -71,7 +71,7 @@ When the autoplay engine queues a new track, EchoLink emits the `autoPlayed` eve
 
 ```javascript [JavaScript]
 echolink.on("autoPlayed", (player, track, previousTrack) => {
-  const channel = player.textChannel;
+  const channel = client.channels.cache.get(player.textChannelId);
   if (channel) {
     channel.send(`📻 Autoplay queued: **${track.title}** by **${track.author}**`);
   }
@@ -82,7 +82,7 @@ echolink.on("autoPlayed", (player, track, previousTrack) => {
 import type { Player, Track } from "echolink.js";
 
 echolink.on("autoPlayed", (player: Player, track: Track, previousTrack: Track | null) => {
-  const channel = player.textChannel;
+  const channel = client.channels.cache.get(player.textChannelId);
   if (channel && "send" in channel) {
     channel.send(`📻 Autoplay queued: **${track.title}** by **${track.author}**`);
   }

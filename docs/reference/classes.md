@@ -49,9 +49,9 @@ The primary entry point of the library. It coordinates server connections ([`Nod
 ::: code-group
 
 ```javascript [JavaScript]
-const { EchoLink, Connectors } = require("echolink");
+const { EchoLink, Connectors } = require("echolink.js");
 
-const manager = new EchoLink(client, {
+const manager = new EchoLink({
   nodes: [
     { host: "127.0.0.1", port: 2333, password: "youshallnotpass" }
   ],
@@ -68,7 +68,7 @@ const manager = new EchoLink(client, {
 ```
 
 ```typescript [TypeScript]
-import { EchoLink, Connectors, type ManagerOptions } from "echolink";
+import { EchoLink, Connectors, type ManagerOptions } from "echolink.js";
 
 const options: ManagerOptions = {
   nodes: [
@@ -85,7 +85,7 @@ const options: ManagerOptions = {
   defaultSearchPlatform: "ytmsearch"
 };
 
-const manager = new EchoLink(client, options);
+const manager = new EchoLink(options);
 ```
 
 :::
@@ -158,7 +158,7 @@ Controls playback for an individual Discord guild. Manages voice gateway connect
 | `stop()` | `Promise<this>` | Stops playback and resets player state without disconnecting. |
 | `seek(positionMs: number)` | `Promise<this>` | Seeks to a position in milliseconds within the current track. |
 | `setVolume(volume: number)` | `Promise<this>` | Sets playback volume (0–1000). |
-| `setLoop(mode: "off" \| "track" \| "queue")` | `this` | Configures track or queue repeat mode. |
+| `setRepeatMode(mode: "off" \| "track" \| "queue")` | `this` | Configures track or queue repeat mode. |
 | `setAutoPlay(enabled: boolean)` | `this` | Toggles automatic recommendation playback when queue ends. |
 | `setFairPlay(enabled: boolean)` | `this` | Toggles FairPlay fair queueing for multi-user requests. |
 | `disconnect(reason?: PlayerDisconnectReason)` | `this` | Disconnects from the voice channel without destroying player instance. |
@@ -320,41 +320,41 @@ Prebuilt framework connectors that handle Discord library event interception and
 ::: code-group
 
 ```javascript [JavaScript]
-const { EchoLink, Connectors } = require("echolink");
+const { EchoLink, Connectors } = require("echolink.js");
 
 // Discord.js v14
-new EchoLink(client, { connector: new Connectors.DiscordJS(client), ...options });
+new EchoLink({ connector: new Connectors.DiscordJS(client), ...options });
 
 // Oceanic.js
-new EchoLink(client, { connector: new Connectors.OceanicJS(client), ...options });
+new EchoLink({ connector: new Connectors.OceanicJS(client), ...options });
 
 // Discordeno
-new EchoLink(client, { connector: new Connectors.Discordeno(client), ...options });
+new EchoLink({ connector: new Connectors.Discordeno(client), ...options });
 
 // Eris
-new EchoLink(client, { connector: new Connectors.Eris(client), ...options });
+new EchoLink({ connector: new Connectors.Eris(client), ...options });
 
 // Seyfert
-new EchoLink(client, { connector: new Connectors.Seyfert(client), ...options });
+new EchoLink({ connector: new Connectors.Seyfert(client), ...options });
 ```
 
 ```typescript [TypeScript]
-import { EchoLink, Connectors, type ManagerOptions } from "echolink";
+import { EchoLink, Connectors, type ManagerOptions } from "echolink.js";
 
 // Discord.js v14
-new EchoLink(client, { connector: new Connectors.DiscordJS(client), ...options });
+new EchoLink({ connector: new Connectors.DiscordJS(client), ...options });
 
 // Oceanic.js
-new EchoLink(client, { connector: new Connectors.OceanicJS(client), ...options });
+new EchoLink({ connector: new Connectors.OceanicJS(client), ...options });
 
 // Discordeno
-new EchoLink(client, { connector: new Connectors.Discordeno(client), ...options });
+new EchoLink({ connector: new Connectors.Discordeno(client), ...options });
 
 // Eris
-new EchoLink(client, { connector: new Connectors.Eris(client), ...options });
+new EchoLink({ connector: new Connectors.Eris(client), ...options });
 
 // Seyfert
-new EchoLink(client, { connector: new Connectors.Seyfert(client), ...options });
+new EchoLink({ connector: new Connectors.Seyfert(client), ...options });
 ```
 
 :::
@@ -382,7 +382,7 @@ EchoLink encourages standard JavaScript and TypeScript class extension. You can 
 ::: code-group
 
 ```javascript [JavaScript]
-const { EchoLink, Player, Connectors } = require("echolink");
+const { EchoLink, Player, Connectors } = require("echolink.js");
 
 class CustomPlayer extends Player {
   constructor(manager, options) {
@@ -395,7 +395,7 @@ class CustomPlayer extends Player {
   }
 }
 
-const manager = new EchoLink(client, {
+const manager = new EchoLink({
   nodes: [{ host: "127.0.0.1", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.DiscordJS(client),
   structures: {
@@ -405,7 +405,7 @@ const manager = new EchoLink(client, {
 ```
 
 ```typescript [TypeScript]
-import { EchoLink, Player, Connectors, type ManagerOptions, type PlayerCreateOptions } from "echolink";
+import { EchoLink, Player, Connectors, type ManagerOptions, type PlayerCreateOptions } from "echolink.js";
 
 class CustomPlayer extends Player {
   public customTag: string;
@@ -420,7 +420,7 @@ class CustomPlayer extends Player {
   }
 }
 
-const manager = new EchoLink(client, {
+const manager = new EchoLink({
   nodes: [{ host: "127.0.0.1", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.DiscordJS(client),
   structures: {

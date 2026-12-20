@@ -1,31 +1,28 @@
 /**
  * EchoLink - Master Manager
  *
- * Central orchestration engine for EchoLink.
- * Coordinates Node clusters, Player lifecycles, cross-class TypeScript propagation,
- * automatic server detection, unified audio search, and feature compatibility providers.
+ * Strictly client-free, NodeLink-first audio orchestration engine.
+ * Coordinates NodeLink/Lavalink clusters, guild player lifecycles,
+ * raw Discord voice gateway dispatches, search, filters, transitions,
+ * and modular NodeLink capabilities (`AudioMixer`, `VoiceReceiver`, `SponsorBlock`).
  */
 
 import type { Connector } from "../connectors/Connector.ts";
-import { DiscordJS } from "../connectors/DiscordJS.ts";
-import { Discordeno } from "../connectors/Discordeno.ts";
-import { Eris } from "../connectors/Eris.ts";
-import { OceanicJS } from "../connectors/OceanicJS.ts";
-import { Seyfert } from "../connectors/Seyfert.ts";
-import { assertNoActiveManager, registerManager, unregisterManager } from "../hooks/registry.ts";
+import { registerManager, unregisterManager } from "../hooks/registry.ts";
 import { resolveSearchIdentifier } from "../protocol/SearchPlatforms.ts";
 import { LyricsProvider } from "../providers/LyricsProvider.ts";
 import { SponsorBlockProvider } from "../providers/SponsorBlockProvider.ts";
 import { AutoplayProvider } from "../providers/autoplay/index.ts";
 import { GroupProvider } from "../providers/groups/index.ts";
 import type { Node } from "../structures/Node.ts";
+import type { Player } from "../structures/Player.ts";
 import { SearchResult } from "../structures/SearchResult.ts";
 import { Track } from "../structures/Track.ts";
-import type { IManager, INode, IPlayer, IQueue } from "../typings/contracts.ts";
+import type { IManager, INode, IPlayer, IQueue, ITrack } from "../typings/contracts.ts";
 import type { ManagerEvents, PlayerMovePayload, TrackEndReason } from "../typings/events.ts";
 import type {
+  EchoLinkOptions,
   GuildShardPayload,
-  ManagerOptions,
   NodeSelectionStrategy,
   PlayerCreateOptions,
 } from "../typings/options.ts";
@@ -40,6 +37,11 @@ import { TypedEmitter } from "../utils/TypedEmitter.ts";
 import { NodeManager } from "./NodeManager.ts";
 import { PlayerManager } from "./PlayerManager.ts";
 
+interface CachedVoiceOccupant {
+  channelId: string | null;
+  isBot: boolean;
+}
+
 export class EchoLink<
     S extends StructureConfig = StructureConfig,
     TPlayer extends IPlayer = ExtractPlayer<S>,
@@ -49,7 +51,7 @@ export class EchoLink<
   extends TypedEmitter<ManagerEvents<TPlayer, TNode>>
   implements IManager
 {
-  public readonly options: ManagerOptions<S>;
+  public readonly options: EchoLinkOptions<S>;
   public readonly nodes: NodeManager;
   public readonly players: PlayerManager<TPlayer>;
 
@@ -58,46 +60,42 @@ export class EchoLink<
   public readonly groups: GroupProvider;
   public readonly autoplay: AutoplayProvider;
 
-  public client: any;
-  public clientUserId: string | null = null;
+  public clientId: string | null = null;
   public initiated = false;
-  public connector?: Connector;
 
-  constructor(client: any, options: ManagerOptions<S>) {
+  #connector?: Connector;
+  private readonly guildVoiceStates = new Map<string, Map<string, CachedVoiceOccupant>>();
+  private readonly activeRecoveries = new Set<string>();
+
+  constructor(options: EchoLinkOptions<S>) {
     super();
 
-    if (
-      !client ||
-      typeof client !== "object" ||
-      Array.isArray(client) ||
-      Array.isArray((client as { nodes?: unknown }).nodes)
-    ) {
+    if (!options || typeof options !== "object" || Array.isArray(options)) {
       throw new TypeError(
-        "EchoLink Manager: First argument must be a Discord client instance: new EchoLink(client, options).",
+        "EchoLink Manager: Constructor expects an options object: new EchoLink({ nodes, clientId?, send?, connector? }).",
       );
     }
 
-    if (!options || !Array.isArray(options.nodes)) {
+    if (!Array.isArray(options.nodes)) {
       throw new TypeError(
         "EchoLink Manager: options.nodes must be an array of Node configurations.",
       );
     }
 
-    assertNoActiveManager();
-
-    this.client = client;
+    if (options.send !== undefined && typeof options.send !== "function") {
+      throw new TypeError("EchoLink Manager: options.send must be a function when provided.");
+    }
 
     this.options = {
       defaultSearchPlatform: "ytsearch",
       autoResume: false,
-      resumeTimeout: 60,
+      resumeTimeout: 60000,
       autoSkip: true,
       ...options,
     };
 
-    const resolvedId = this.resolveClientUserId(this.client);
-    if (resolvedId) {
-      this.clientUserId = resolvedId;
+    if (typeof options.clientId === "string" && options.clientId.trim().length > 0) {
+      this.clientId = options.clientId.trim();
     }
 
     this.nodes = new NodeManager(this);
@@ -108,49 +106,48 @@ export class EchoLink<
     this.groups = new GroupProvider(this);
     this.autoplay = new AutoplayProvider(this);
 
-    // Register configured audio nodes
+    registerManager(this, options.isDefaultInstance);
+
     for (const nodeConfig of options.nodes) {
       this.nodes.addNode(nodeConfig);
     }
 
     if (options.connector) {
-      this.use(options.connector, this.client);
-    } else {
-      const autoConnector = this.resolveConnectorFromClient(this.client);
-      if (autoConnector) {
-        this.use(autoConnector, this.client);
-      }
+      this.use(options.connector);
     }
 
-    if (typeof this.options.sendToShard !== "function") {
-      throw new Error(
-        "EchoLink Manager: options.sendToShard must be a function delivering gateway payloads to Discord shards (or pass a supported Discord client / options.connector).",
-      );
-    }
-
-    // Attach internal protocol event dispatcher
     (this as any).on("nodeRaw", (node: INode, payload: unknown) => {
       this.handleNodeRaw(node, payload);
     });
-
-    registerManager(this);
+    (this as any).on("nodeDisconnect", (node: INode) => {
+      for (const player of this.players.filterByNode(node.identifier)) {
+        (player as any)._onNodeDisconnected?.();
+      }
+    });
+    (this as any).on("nodeConnect", (node: INode) => {
+      for (const player of this.players.filterByNode(node.identifier)) {
+        (player as any)._onNodeReconnected?.().catch(() => {});
+      }
+    });
   }
 
-  private resolveClientUserId(client: any = this.client): string | null {
-    const rawId =
-      client?.user?.id ??
-      client?.botId ??
-      client?.me?.id ??
-      (client?.id !== undefined && client?.id !== null ? String(client.id) : null);
-    return rawId ? String(rawId) : null;
+  /** Attached optional gateway adapter (held privately so `client.manager` stays cycle-free). */
+  public get connector(): Connector | undefined {
+    return this.#connector;
   }
 
   /**
-   * Initializes the manager using the attached Discord client and connects all configured audio nodes.
+   * Connects all configured audio nodes using the bot's Discord `clientId`.
    */
-  public async init(): Promise<this> {
-    if (!this.clientUserId) {
-      this.clientUserId = this.resolveClientUserId(this.client);
+  public async init(clientId?: string): Promise<this> {
+    if (typeof clientId === "string" && clientId.trim().length > 0) {
+      this.clientId = clientId.trim();
+    }
+
+    if (!this.clientId) {
+      throw new Error(
+        "EchoLink Manager: init() requires a bot Discord user ID (`clientId` option, `manager.init(clientId)`, or an initialized connector).",
+      );
     }
 
     if (this.initiated) {
@@ -159,7 +156,7 @@ export class EchoLink<
 
     for (const node of this.nodes.nodes.values()) {
       if (!node.connected) {
-        node.connect().catch((err) => {
+        node.connect(this.clientId).catch((err) => {
           this.emit(
             "debug",
             `[EchoLink] Initial connection failed for node ${node.identifier}: ${(err as Error).message}`,
@@ -173,16 +170,12 @@ export class EchoLink<
   }
 
   /**
-   * Attaches a Discord library connector to automatically route voice updates and dispatch packets.
+   * Attaches an optional Discord gateway connector without storing a Discord client on EchoLink.
    */
-  public use(connector: Connector, client?: any): this {
-    this.connector = connector;
-    const resolvedClient = client ?? this.client;
-    if (resolvedClient && !connector.getClient()) {
-      (connector as unknown as { client: any }).client = resolvedClient;
-    }
-    if (!this.options.sendToShard) {
-      this.options.sendToShard = (guildId: string, payload: any) => {
+  public use(connector: Connector): this {
+    this.#connector = connector;
+    if (!this.options.send) {
+      this.options.send = (guildId: string, payload: GuildShardPayload) => {
         connector.send(guildId, payload);
       };
     }
@@ -191,7 +184,44 @@ export class EchoLink<
   }
 
   /**
-   * Searches for tracks across configured audio nodes with automatic URL and platform detection.
+   * Helper invoked internally by Player / Voice to send OP 4 voice dispatches via `options.send`.
+   */
+  public sendToShard(guildId: string, payload: GuildShardPayload): void {
+    this.options.send?.(guildId, payload);
+  }
+
+  /**
+   * Queries an attached gateway adapter for live channel occupancy without exposing Discord internals.
+   */
+  public getAdapterChannelOccupancy(
+    guildId: string,
+    channelId: string,
+    includeBots: boolean,
+  ): number | null {
+    if (!this.#connector?.getChannelOccupancy || !channelId) {
+      return null;
+    }
+    return this.#connector.getChannelOccupancy(guildId, channelId, includeBots);
+  }
+
+  /**
+   * Populates a player's headless `voiceChannelMembers` cache from `GUILD_CREATE` `voice_states`.
+   */
+  public _seedPlayerOccupancy(player: Player): void {
+    if (!player.voiceChannelId) return;
+    const cachedGuild = this.guildVoiceStates.get(player.guildId);
+    if (!cachedGuild) return;
+
+    for (const [userId, state] of cachedGuild.entries()) {
+      if (this.clientId && userId === this.clientId) continue;
+      if (state.channelId === player.voiceChannelId) {
+        player.voiceChannelMembers.set(userId, { isBot: state.isBot });
+      }
+    }
+  }
+
+  /**
+   * Searches for tracks across configured audio nodes with URL, prefix, and `:playlist:` resolution.
    */
   public async search(
     query:
@@ -200,6 +230,7 @@ export class EchoLink<
           query: string;
           source?: string;
           engine?: string;
+          type?: string;
           requester?: unknown;
           region?: string;
           nodeStrategy?: NodeSelectionStrategy<TNode>;
@@ -208,6 +239,7 @@ export class EchoLink<
   ): Promise<SearchResult> {
     let rawQuery: string;
     let explicitSource: string | undefined;
+    let typeModifier: string | undefined;
     let resolvedRequester = requester;
     let region: string | undefined;
     let nodeStrategy: NodeSelectionStrategy<TNode> | undefined;
@@ -215,6 +247,7 @@ export class EchoLink<
     if (typeof query === "object" && query !== null) {
       rawQuery = query.query;
       explicitSource = query.source ?? query.engine;
+      typeModifier = query.type;
       region = query.region;
       nodeStrategy = query.nodeStrategy;
       if (!resolvedRequester && query.requester) {
@@ -229,6 +262,7 @@ export class EchoLink<
       explicitSource,
       this.options.defaultSearchPlatform,
       this.options.searchPlatforms,
+      typeModifier,
     );
 
     const optimalNode = this.nodes.getOptimalNode({
@@ -243,31 +277,21 @@ export class EchoLink<
     return SearchResult.from(response.data, resolvedRequester, identifier);
   }
 
-  /**
-   * Creates or returns an active player for the specified guild.
-   */
   public createPlayer(options: PlayerCreateOptions): TPlayer {
     return this.players.create(options);
   }
 
-  /**
-   * Retrieves an active player for the specified guild ID.
-   */
   public getPlayer(guildId: string): TPlayer | undefined {
     return this.players.get(guildId);
   }
 
-  /**
-   * Destroys an active player and frees server audio resources.
-   */
   public async destroyPlayer(guildId: string, reason = "destroyed"): Promise<void> {
     this.sponsorBlock.clear(guildId);
     await this.players.destroy(guildId, reason);
   }
 
   /**
-   * Universal Voice Update Handler.
-   * Accepts Discord.js gateway packets, raw gateway dispatches, or direct voice state objects.
+   * Gateway Dispatch Handler (`VOICE_STATE_UPDATE`, `VOICE_SERVER_UPDATE`, and `GUILD_CREATE`).
    */
   public handleVoiceUpdate(packet: unknown): void {
     if (!packet || typeof packet !== "object") return;
@@ -275,6 +299,35 @@ export class EchoLink<
     const raw = packet as Record<string, any>;
     const type = raw.t ?? raw.type;
     const data = raw.d ?? raw.data ?? raw;
+
+    // Track initial guild voice states from GUILD_CREATE for headless occupancy counting
+    if (type === "GUILD_CREATE" && data?.id && Array.isArray(data.voice_states)) {
+      const guildId = String(data.id);
+      const map = new Map<string, CachedVoiceOccupant>();
+      for (const vs of data.voice_states) {
+        const userId = vs?.user_id ? String(vs.user_id) : null;
+        if (!userId) continue;
+        map.set(userId, {
+          channelId: vs.channel_id ? String(vs.channel_id) : null,
+          isBot: Boolean(vs.member?.user?.bot ?? false),
+        });
+      }
+      this.guildVoiceStates.set(guildId, map);
+
+      const player = this.players.get(guildId);
+      if (player) {
+        this._seedPlayerOccupancy(player as unknown as Player);
+        queueMicrotask(() => {
+          Promise.resolve(player.updateVoiceChannelOccupancy()).catch(() => {});
+        });
+      }
+      return;
+    }
+
+    if (type === "GUILD_DELETE" && data?.id) {
+      this.guildVoiceStates.delete(String(data.id));
+      return;
+    }
 
     // Handle VOICE_STATE_UPDATE
     if (
@@ -284,66 +337,74 @@ export class EchoLink<
       const guildId = data.guild_id ?? data.guildId ?? data.guild?.id;
       if (!guildId) return;
 
-      const player = this.players.get(guildId);
-      if (!player) return;
-
       const userId = data.user_id ?? data.userId ?? data.id ?? data.member?.id;
       const channelId = data.channel_id !== undefined ? data.channel_id : (data.channelId ?? null);
       const sessionId = data.session_id ?? data.sessionId;
+      const isUserBot = Boolean(
+        data.member?.user?.bot ?? data.member?.bot ?? data.user?.bot ?? false,
+      );
 
-      const botId = this.clientUserId || this.client?.user?.id || (player as any)?.client?.user?.id;
-      const isBot = userId && botId ? userId === botId : Boolean(sessionId && !userId);
+      // Update lightweight headless guild voice state cache
+      if (userId) {
+        let guildMap = this.guildVoiceStates.get(String(guildId));
+        if (!guildMap) {
+          guildMap = new Map();
+          this.guildVoiceStates.set(String(guildId), guildMap);
+        }
+        if (channelId) {
+          guildMap.set(String(userId), { channelId: String(channelId), isBot: isUserBot });
+        } else {
+          guildMap.delete(String(userId));
+        }
+      }
+
+      const player = this.players.get(String(guildId));
+      if (!player) return;
+
+      const botId = this.clientId;
+      const isBot = userId && botId ? String(userId) === botId : Boolean(sessionId && !userId);
 
       if (isBot) {
-        if (!this.clientUserId && userId) {
-          this.clientUserId = userId;
+        if (!this.clientId && userId) {
+          this.clientId = String(userId);
         }
 
         const oldChannelId = player.voiceChannelId;
         const newChannelId = channelId ?? null;
 
-        // Channel move detection
         if (oldChannelId && newChannelId && oldChannelId !== newChannelId) {
           (player as any).voiceChannelMembers?.clear();
           (player as any).cancelEmptyTimer?.();
           (player as any).isEmpty = false;
-          player.voiceChannel = null;
           player.voiceChannelId = newChannelId;
           (player as any).lastVoiceChannelId = newChannelId;
+          this._seedPlayerOccupancy(player as unknown as Player);
+
           const movePayload: PlayerMovePayload = {
             ...(player as any).buildContextPayload(true),
             oldVoiceChannelId: oldChannelId,
             newVoiceChannelId: newChannelId,
             reason: "externalMove",
-            message: buildEventMessage("playerMove", {
-              oldChannelId,
-              newChannelId,
-            }),
+            message: buildEventMessage("playerMove", { oldChannelId, newChannelId }),
           };
           this.emit("playerMove", player, movePayload);
 
-          // Automatically resolve new voice channel and evaluate occupancy in new voice channel
           queueMicrotask(() => {
-            Promise.resolve((player as any).resolveChannels?.())
-              .then(() => player.updateVoiceChannelOccupancy())
-              .catch(() => {});
+            Promise.resolve(player.updateVoiceChannelOccupancy()).catch(() => {});
           });
         } else if (!oldChannelId && newChannelId) {
-          // Initial bot connection to voice channel -> evaluate occupancy
           (player as any).voiceChannelMembers?.clear();
           (player as any).cancelEmptyTimer?.();
           (player as any).isEmpty = false;
-          player.voiceChannel = null;
           player.voiceChannelId = newChannelId;
           (player as any).lastVoiceChannelId = newChannelId;
+          this._seedPlayerOccupancy(player as unknown as Player);
+
           queueMicrotask(() => {
-            Promise.resolve((player as any).resolveChannels?.())
-              .then(() => player.updateVoiceChannelOccupancy())
-              .catch(() => {});
+            Promise.resolve(player.updateVoiceChannelOccupancy()).catch(() => {});
           });
         }
 
-        // External disconnect detection (voice channel cleared without player being destroyed)
         if (
           oldChannelId &&
           newChannelId === null &&
@@ -351,25 +412,19 @@ export class EchoLink<
           (player as any).state !== "DESTROYED"
         ) {
           (player as any).voiceChannelMembers?.clear();
-          player.voiceChannel = null;
           player.disconnect("externalDisconnect").catch(() => {});
         }
 
         (player as any).voice.handleVoiceStateUpdate(data);
       } else {
-        // Track occupant in internal voiceChannelMembers cache (for headless or custom gateway setups)
         if (userId && (player as any).voiceChannelMembers) {
-          const isUserBot = Boolean(
-            data.member?.user?.bot ?? data.member?.bot ?? data.user?.bot ?? false,
-          );
           if (channelId && player.voiceChannelId && channelId === player.voiceChannelId) {
-            (player as any).voiceChannelMembers.set(userId, { isBot: isUserBot });
-          } else if (!channelId || channelId !== player.voiceChannelId) {
-            (player as any).voiceChannelMembers.delete(userId);
+            (player as any).voiceChannelMembers.set(String(userId), { isBot: isUserBot });
+          } else {
+            (player as any).voiceChannelMembers.delete(String(userId));
           }
         }
 
-        // Voice state update from another user -> recompute channel occupancy automatically
         queueMicrotask(() => {
           Promise.resolve(player.updateVoiceChannelOccupancy()).catch(() => {});
         });
@@ -382,7 +437,7 @@ export class EchoLink<
       const guildId = data.guild_id ?? data.guildId ?? data.guild?.id;
       if (!guildId) return;
 
-      const player = this.players.get(guildId);
+      const player = this.players.get(String(guildId));
       if (player) {
         (player as any).voice.handleVoiceServerUpdate(data);
       }
@@ -390,8 +445,7 @@ export class EchoLink<
   }
 
   /**
-   * Helper to handle high-level voiceStateUpdate events from Discord libraries when not using a connector.
-   * Can be passed directly: `client.on("voiceStateUpdate", (old, cur) => manager.handleVoiceStateUpdate(old, cur))`
+   * Helper for framework `voiceStateUpdate(oldState, newState)` hooks when not using raw dispatches.
    */
   public handleVoiceStateUpdate(oldState: any, newState?: any): void {
     const cur = newState ?? oldState;
@@ -400,7 +454,7 @@ export class EchoLink<
       cur?.guild?.id ?? cur?.guildId ?? cur?.guild_id ?? prev?.guild?.id ?? prev?.guildId;
     if (!guildId) return;
 
-    const player = this.players.get(guildId);
+    const player = this.players.get(String(guildId));
     if (!player) return;
 
     this.handleVoiceUpdate({
@@ -420,58 +474,7 @@ export class EchoLink<
   }
 
   /**
-   * Automatically detects and instantiates a framework connector when client is passed without explicit connector.
-   */
-  private resolveConnectorFromClient(client: any): Connector | null {
-    if (!client || typeof client !== "object") return null;
-
-    // Discord.js (client.guilds.cache, client.login / client.ws / client.isReady)
-    if (
-      client.guilds?.cache &&
-      (client.login || client.ws || typeof client.isReady === "function")
-    ) {
-      return new DiscordJS(client);
-    }
-
-    // Oceanic.js (client.ready, client.guilds.get, client.shards)
-    if (typeof client.ready === "boolean" && client.guilds?.get && client.shards) {
-      return new OceanicJS(client);
-    }
-
-    // Eris (client.guilds.get, client.shards, client.connect)
-    if (client.guilds?.get && client.shards && typeof client.connect === "function") {
-      return new Eris(client);
-    }
-
-    // Discordeno (client.gateway?.calculateShardId, client.events)
-    if (typeof client.gateway?.calculateShardId === "function" && client.events) {
-      return new Discordeno(client);
-    }
-
-    // Seyfert (client.events?.values, client.botId || client.me)
-    if (client.events?.values && (client.botId || client.me)) {
-      return new Seyfert(client);
-    }
-
-    return null;
-  }
-
-  /**
-   * Alias for handleVoiceUpdate matching standard client conventions.
-   */
-  public packetUpdate(packet: unknown): void {
-    this.handleVoiceUpdate(packet);
-  }
-
-  /**
-   * Transmits gateway voice payloads to Discord shards.
-   */
-  public sendToShard(guildId: string, payload: GuildShardPayload): void {
-    this.options.sendToShard?.(guildId, payload);
-  }
-
-  /**
-   * Shuts down all active players, disconnects audio nodes, and cleans up client state.
+   * Shuts down all active players, disconnects audio nodes, and cleans up manager state.
    */
   public async destroy(): Promise<void> {
     unregisterManager(this);
@@ -480,18 +483,16 @@ export class EchoLink<
       await player.destroy("shutdown").catch(() => {});
     }
     this.players.clear();
+    this.guildVoiceStates.clear();
 
     for (const node of this.nodes.nodes.values()) {
       node.disconnect();
     }
     this.nodes.nodes.clear();
-    this.connector?.destroy?.();
+    this.#connector?.destroy?.();
     this.initiated = false;
   }
 
-  /**
-   * Dispatches and normalizes incoming WebSocket messages from audio nodes.
-   */
   private handleNodeRaw(node: INode, payload: unknown): void {
     if (!payload || typeof payload !== "object") return;
 
@@ -502,19 +503,20 @@ export class EchoLink<
       const { guildId, state } = packet;
       const player = this.players.get(guildId);
       if (player) {
-        if (typeof state.position === "number") {
+        if (typeof state?.position === "number") {
           player.position = state.position;
           if (player.queue.current) {
             (player.queue.current as any).position = state.position;
           }
         }
-        if (typeof state.connected === "boolean") player.connected = state.connected;
-        if (typeof state.ping === "number") (player as any).ping = state.ping;
+        if (typeof state?.connected === "boolean") player.connected = state.connected;
+        if (typeof state?.ping === "number") (player as any).ping = state.ping;
 
+        (player as any)._onPlayerUpdateEffects?.(state);
         this.emit("playerUpdate", player, state);
 
-        // Continuous SponsorBlock segment skip check
-        if (player.playing && player.position > 0) {
+        // Client SponsorBlock ticker runs strictly on non-NodeLink servers
+        if (!node.isNodeLink && player.playing && player.position > 0) {
           this.sponsorBlock.checkPosition(player, player.position);
         }
       }
@@ -523,6 +525,22 @@ export class EchoLink<
 
     if (op === "event") {
       const type = packet.type;
+
+      if (type === "WorkerFailedEvent") {
+        const affected = Array.isArray(packet.affectedGuilds) ? packet.affectedGuilds : [];
+        this.emit("workerFailed", node as TNode, affected, packet.message);
+        for (const gid of affected) {
+          const affectedPlayer = this.players.get(String(gid));
+          if (affectedPlayer) {
+            this.recoverGuildPlayer(
+              affectedPlayer,
+              `WorkerFailed: ${packet.message ?? "unknown"}`,
+            ).catch(() => {});
+          }
+        }
+        return;
+      }
+
       const guildId = packet.guildId;
       const player = this.players.get(guildId);
       if (!player) return;
@@ -541,15 +559,15 @@ export class EchoLink<
           }
 
           const track = player.queue.current ?? (packet.track ? new Track(packet.track) : null);
-
           if (track) {
-            if ((player as any).sponsorBlockCategories?.length) {
+            if (!node.isNodeLink && (player as any).sponsorBlockCategories?.length) {
               this.sponsorBlock.loadSegmentsForTrack(
                 guildId,
                 track,
                 (player as any).sponsorBlockCategories,
               );
             }
+            (player as any)._onTrackStartEffects?.(track);
             this.emit("trackStart", player, track);
           }
           break;
@@ -558,6 +576,7 @@ export class EchoLink<
         case "TrackEndEvent": {
           this.sponsorBlock.clear(guildId);
           const reason: TrackEndReason = packet.reason;
+          (player as any)._onTrackEndEffects?.(reason);
           this.handleTrackEnd(player, packet.track, reason);
           break;
         }
@@ -582,13 +601,35 @@ export class EchoLink<
           break;
         }
 
+        case "MixStartedEvent": {
+          const mixTrack = packet.track ? new Track(packet.track) : new Track({} as ITrack);
+          this.emit("mixStart", player, packet.mixId, mixTrack, packet.volume);
+          break;
+        }
+
+        case "MixEndedEvent": {
+          this.emit("mixEnd", player, packet.mixId, packet.reason);
+          break;
+        }
+
         case "LyricsFoundEvent": {
           this.emit("lyricsFound", player, packet.lyrics);
           break;
         }
 
         case "LyricsLineEvent": {
-          this.emit("lyricsLine", player, packet.line, packet.index);
+          this.emit("lyricsLine", player, packet.line, packet.index ?? packet.lineIndex);
+          break;
+        }
+
+        case "LyricsNotFoundEvent": {
+          this.emit("lyricsNotFound", player);
+          break;
+        }
+
+        case "SponsorBlockSegmentsLoadedEvent": {
+          const segments = Array.isArray(packet.segments) ? packet.segments : [];
+          this.emit("sponsorBlockSegmentsLoaded", player, segments);
           break;
         }
 
@@ -598,15 +639,130 @@ export class EchoLink<
           break;
         }
 
+        case "SeekEvent": {
+          if (typeof packet.position === "number") {
+            player.position = packet.position;
+            if (player.queue.current) {
+              (player.queue.current as any).position = packet.position;
+            }
+            this.emit("playerSeek", player, packet.position);
+          }
+          break;
+        }
+
+        case "PauseEvent": {
+          if (typeof packet.paused === "boolean") {
+            player.paused = packet.paused;
+            player.playing = !packet.paused;
+            const context = (player as any).buildContextPayload(true);
+            if (packet.paused) {
+              this.emit("playerPause", player, {
+                ...context,
+                reason: "unknown",
+                message: buildEventMessage("playerPause", { reason: "unknown" }),
+                paused: true,
+              });
+            } else {
+              this.emit("playerResume", player, {
+                ...context,
+                reason: "unknown",
+                message: buildEventMessage("playerResume", { reason: "unknown" }),
+                paused: false,
+              });
+            }
+          }
+          break;
+        }
+
+        case "VolumeChangedEvent": {
+          if (typeof packet.volume === "number" && packet.volume !== player.volume) {
+            const oldVol = player.volume;
+            player.volume = packet.volume;
+            this.emit("volumeChange", player, oldVol, packet.volume);
+          }
+          break;
+        }
+
+        case "FiltersChangedEvent": {
+          const rawFilters = packet.filters?.filters ?? packet.filters;
+          if (rawFilters && typeof rawFilters === "object") {
+            player.filters?.applyServerSync?.(rawFilters);
+            this.emit("filtersUpdate", player, player.filters);
+          }
+          break;
+        }
+
+        case "ConnectionStatusEvent": {
+          if (typeof packet.connected === "boolean") {
+            player.connected = packet.connected;
+          }
+          break;
+        }
+
+        case "PlayerDestroyedEvent": {
+          if ((player as any).state !== "DESTROYED") {
+            player.destroy("nodeDisconnected").catch(() => {});
+          }
+          break;
+        }
+
+        case "WebSocketClosedEvent": {
+          const code = Number(packet.code ?? 0);
+          const reason = String(packet.reason ?? "");
+          const byRemote = Boolean(packet.byRemote);
+
+          if ((code === 4014 || code === 4022) && (player as any).voice?.wasRecentlyMoved?.()) {
+            this.emit(
+              "debug",
+              `[EchoLink] Ignoring voice WS close (${code}) for guild ${guildId} during recent channel move.`,
+            );
+            break;
+          }
+
+          this.emit("socketClosed", player, code, reason, byRemote);
+
+          if (code === 4004 || code === 4015) {
+            player.destroy("connectionFailed").catch(() => {});
+          } else if (code === 4022 || (node.isNodeLink && code === 5001)) {
+            this.recoverGuildPlayer(player, `Voice WS closed (${code})`).catch(() => {});
+          }
+          break;
+        }
+
         default:
           break;
       }
     }
   }
 
-  /**
-   * Internal handler for track conclusion, repeat modes, queue advancement, and autoplay.
-   */
+  private async recoverGuildPlayer(player: TPlayer, reason: string): Promise<void> {
+    if ((player as any).state === "DESTROYED" || this.activeRecoveries.has(player.guildId)) {
+      return;
+    }
+
+    const channelId = player.voiceChannelId || (player as any).lastVoiceChannelId;
+    if (!channelId) return;
+
+    this.activeRecoveries.add(player.guildId);
+    this.emit("debug", `[EchoLink] Recovering guild ${player.guildId}: ${reason}`);
+    try {
+      const savedPos = player.position;
+      const track = player.queue.current;
+      await player.connect({ voiceChannelId: channelId });
+      if (track) {
+        await player.play(track, { startTime: savedPos, paused: player.paused });
+      }
+    } catch (err) {
+      this.emit(
+        "debug",
+        `[EchoLink] Recovery failed for guild ${player.guildId}: ${(err as Error).message}`,
+      );
+      await player.destroy("connectionFailed").catch(() => {});
+    } finally {
+      this.activeRecoveries.delete(player.guildId);
+    }
+  }
+
   private async handleTrackEnd(
     player: TPlayer,
     _rawTrack: unknown,
@@ -614,13 +770,68 @@ export class EchoLink<
   ): Promise<void> {
     const current = player.queue.current;
 
-    // Ignore replaced events because a new track has already been dispatched
     if (reason === "replaced") {
       this.emit("trackEnd", player, current, reason);
       return;
     }
 
-    // When explicitly stopped or cleaned up, halt playback without advancing the queue
+    if (reason === "crossfading" || reason === "gapless") {
+      const preloaded = (player as any)._getAndClearPreloadedNextTrack?.() as ITrack | null;
+      const promotedTrack =
+        preloaded ??
+        (player.queue.repeatMode === "track" && current
+          ? current
+          : (player.queue.tracks[0] ?? null));
+
+      if (player.queue.repeatMode === "track" && current) {
+        // Retain current track under single-track repeat
+      } else if (promotedTrack) {
+        const nextInQueue = player.queue.tracks[0];
+        const matchesNext =
+          nextInQueue &&
+          ((promotedTrack.encoded && nextInQueue.encoded === promotedTrack.encoded) ||
+            (promotedTrack.info?.identifier &&
+              nextInQueue.info?.identifier === promotedTrack.info.identifier));
+
+        if (matchesNext) {
+          player.queue.next();
+        } else {
+          if (current) {
+            player.queue.previous.unshift(current);
+            if (player.queue.previous.length > 50) {
+              player.queue.previous.pop();
+            }
+            if (player.queue.repeatMode === "queue") {
+              player.queue.tracks.push(current);
+            }
+          }
+          const matchedIdx = player.queue.tracks.findIndex(
+            (t) =>
+              (promotedTrack.encoded && t.encoded === promotedTrack.encoded) ||
+              (promotedTrack.info?.identifier &&
+                t.info?.identifier === promotedTrack.info.identifier),
+          );
+          if (matchedIdx >= 0) {
+            const [removed] = player.queue.tracks.splice(matchedIdx, 1);
+            player.queue.current = removed ?? promotedTrack;
+          } else {
+            player.queue.current = promotedTrack;
+          }
+          if (player.fairPlay && typeof player.onTrackTransitionFairPlay === "function") {
+            player.onTrackTransitionFairPlay(player.queue.current);
+          }
+        }
+      } else {
+        player.queue.next();
+      }
+
+      player.playing = true;
+      player.paused = false;
+      player.position = 0;
+      this.emit("trackEnd", player, current, reason);
+      return;
+    }
+
     if (reason === "stopped" || reason === "cleanup") {
       player.playing = false;
       player.paused = false;

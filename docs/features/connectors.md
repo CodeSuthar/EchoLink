@@ -39,10 +39,12 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
 });
 
-// Pass connector: sendToShard, raw packets, and ready init are automatic!
-const echolink = new EchoLink(client, {
+// Pass connector from "echolink.js/connectors" (or Connectors.DiscordJS from "echolink.js")
+const { DiscordJS } = require("echolink.js/connectors");
+
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
-  connector: new Connectors.DiscordJS(client),
+  connector: new DiscordJS(client),
 });
 
 client.login(process.env.DISCORD_TOKEN);
@@ -50,19 +52,20 @@ client.login(process.env.DISCORD_TOKEN);
 
 ```typescript [TypeScript]
 import { Client, GatewayIntentBits } from "discord.js";
-import { EchoLink, Connectors, type ManagerOptions } from "echolink.js";
+import { EchoLink, type EchoLinkOptions } from "echolink.js";
+import { DiscordJS } from "echolink.js/connectors";
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
 });
 
-// Pass connector: sendToShard, raw packets, and ready init are automatic!
-const options: ManagerOptions = {
+// Pass connector: send, clientId, raw packets, and ready init are automatic!
+const options: EchoLinkOptions = {
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
-  connector: new Connectors.DiscordJS(client),
+  connector: new DiscordJS(client),
 };
 
-const echolink = new EchoLink(client, options);
+const echolink = new EchoLink(options);
 
 client.login(process.env.DISCORD_TOKEN);
 ```
@@ -71,7 +74,7 @@ client.login(process.env.DISCORD_TOKEN);
 
 ### Manual Setup (Without Connector)
 
-If you prefer full manual control over gateway routing and packet dispatching:
+If you prefer full manual control without importing any Discord adapter:
 
 ::: code-group
 
@@ -83,19 +86,16 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
 });
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
-  // Manual shard routing
-  sendToShard: (guildId, payload) => {
+  send: (guildId, payload) => {
     client.guilds.cache.get(guildId)?.shard.send(payload);
   },
 });
 
-// Manual raw gateway packet hook
+// Forward raw gateway packets & pass client.user.id once ready
 client.on("raw", (data) => echolink.handleVoiceUpdate(data));
-
-// Manual ready initialization
-client.once("ready", () => echolink.init());
+client.once("clientReady", () => echolink.init(client.user.id));
 
 client.login(process.env.DISCORD_TOKEN);
 ```
@@ -111,12 +111,12 @@ const client = new Client({
 const options: ManagerOptions = {
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   // Manual shard routing
-  sendToShard: (guildId: string, payload: unknown) => {
+  send: (guildId: string, payload: unknown) => {
     client.guilds.cache.get(guildId)?.shard.send(payload as any);
   },
 };
 
-const echolink = new EchoLink(client, options);
+const echolink = new EchoLink(options);
 
 // Manual raw gateway packet hook
 client.on("raw", (data: unknown) => echolink.handleVoiceUpdate(data));
@@ -151,7 +151,7 @@ const client = new Client({
   ],
 });
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.DiscordJS(client),
 });
@@ -175,7 +175,7 @@ const client = new Client({
   ],
 });
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.DiscordJS(client),
 });
@@ -203,7 +203,7 @@ const client = new Eris("Bot YOUR_TOKEN", {
   intents: ["guilds", "guildVoiceStates"],
 });
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.Eris(client),
 });
@@ -219,7 +219,7 @@ const client = new Eris("Bot YOUR_TOKEN", {
   intents: ["guilds", "guildVoiceStates"],
 });
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.Eris(client),
 });
@@ -246,7 +246,7 @@ const client = new Client({
   },
 });
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.OceanicJS(client),
 });
@@ -265,7 +265,7 @@ const client = new Client({
   },
 });
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.OceanicJS(client),
 });
@@ -290,7 +290,7 @@ const bot = createBot({
   events: {},
 });
 
-const echolink = new EchoLink(bot, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.Discordeno(bot),
 });
@@ -305,7 +305,7 @@ const bot = createBot({
   events: {},
 });
 
-const echolink = new EchoLink(bot, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.Discordeno(bot),
 });
@@ -324,7 +324,7 @@ If you instantiate your `EchoLink` manager before registering event hooks, you c
 ```javascript [JavaScript]
 const { EchoLink, Connectors } = require("echolink.js");
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
 });
 
@@ -335,7 +335,7 @@ echolink.use(new Connectors.DiscordJS(client));
 ```typescript [TypeScript]
 import { EchoLink, Connectors } from "echolink.js";
 
-const echolink = new EchoLink(client, {
+const echolink = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
 });
 

@@ -137,9 +137,7 @@ import {
 :::
 
 ::: info Accessing EchoLink Across Commands & Modules
-The primary recommended pattern is to export your initialized `EchoLink` (`Manager`) instance from a dedicated module and import it wherever needed. You can also use EchoLink's built-in [Access Hooks](/api/hooks.md) (`useEchoLink()`, `usePlayer()`, `useQueue()`, `useFilters()`, `useNodeManager()`) for concise access.
-
-Attaching the Manager directly to your Discord client (such as `client.manager = manager`) is **not recommended**, as it may introduce circular object references that trigger `JSON.stringify()` and object-inspection issues.
+Because EchoLink `v1.1.0` uses a **strictly client-free core** (adapters isolate `#client` inside ES private fields), you can safely attach **`client.manager = manager`** with zero circular references, export and import `manager` from a dedicated module, or use EchoLink's built-in [Access Hooks](/api/hooks.md) (`useEchoLink()`, `usePlayer()`, `useQueue()`, `useFilters()`, `useNodeManager()`, `createHooks()`).
 :::
 
 ---

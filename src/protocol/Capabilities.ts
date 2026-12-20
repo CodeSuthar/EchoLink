@@ -7,7 +7,19 @@
 
 import type { NodeInfo } from "../typings/protocol.ts";
 
-export type FeatureType = "lyrics" | "sponsorblock" | "groups" | "fading" | "highpass";
+export type FeatureType =
+  | "lyrics"
+  | "sponsorblock"
+  | "groups"
+  | "fading"
+  | "crossfade"
+  | "tape"
+  | "highpass"
+  | "mix"
+  | "voicereceive"
+  | "chapters"
+  | "meaning";
+
 export type ExecutionStrategy = "native" | "plugin" | "client";
 
 export class CapabilityRegistry {
@@ -18,9 +30,8 @@ export class CapabilityRegistry {
   public readonly plugins = new Map<string, string>();
   public readonly capabilities = new Set<string>();
 
-  /** Parses node info and headers to discover node capabilities */
+  /** Parses node info and headers to discover node capabilities. */
   public registerFromInfo(info: Partial<NodeInfo> | null, headers?: Headers | null): void {
-    // 1. Detect server brand (NodeLink vs Lavalink)
     const headerFlag =
       headers?.get("iamnodelink") || headers?.get("IamNodelink") || headers?.get("IAMNODELINK");
     const headerIsNodeLink = typeof headerFlag === "string" && headerFlag.toLowerCase() === "true";
@@ -30,7 +41,6 @@ export class CapabilityRegistry {
       this.version = info.version.semver;
     }
 
-    // 2. Discover available sources
     this.sources.clear();
     if (Array.isArray(info?.sourceManagers)) {
       for (const source of info.sourceManagers) {
@@ -38,7 +48,6 @@ export class CapabilityRegistry {
       }
     }
 
-    // 3. Discover available filters
     this.filters.clear();
     if (Array.isArray(info?.filters)) {
       for (const filter of info.filters) {
@@ -46,7 +55,6 @@ export class CapabilityRegistry {
       }
     }
 
-    // 4. Discover installed plugins
     this.plugins.clear();
     if (Array.isArray(info?.plugins)) {
       for (const plugin of info.plugins) {
@@ -54,7 +62,6 @@ export class CapabilityRegistry {
       }
     }
 
-    // 5. Populate capability flags
     this.capabilities.clear();
 
     if (this.isNodeLink) {
@@ -63,14 +70,17 @@ export class CapabilityRegistry {
       this.capabilities.add("sponsorblock:native");
       this.capabilities.add("groups:native");
       this.capabilities.add("fading:native");
+      this.capabilities.add("crossfade:native");
+      this.capabilities.add("tape:native");
+      this.capabilities.add("nexttrack:native");
       this.capabilities.add("mix:native");
+      this.capabilities.add("voicereceive:native");
       this.capabilities.add("loadstream:native");
       this.capabilities.add("chapters:native");
       this.capabilities.add("meaning:native");
     } else {
       this.capabilities.add("server:lavalink");
 
-      // Check Lavalink plugins
       if (this.hasPluginContaining("lyrics")) {
         this.capabilities.add("lyrics:plugin");
       }
@@ -86,27 +96,22 @@ export class CapabilityRegistry {
     }
   }
 
-  /** Checks if a raw capability token is registered */
   public has(capability: string): boolean {
     return this.capabilities.has(capability);
   }
 
-  /** Checks if a source manager is supported by the server */
   public hasSource(source: string): boolean {
     return this.sources.has(source.toLowerCase());
   }
 
-  /** Checks if a filter is supported by the server */
   public hasFilter(filter: string): boolean {
     return this.filters.has(filter.toLowerCase());
   }
 
-  /** Checks if a plugin is installed by exact name */
   public hasPlugin(name: string): boolean {
     return this.plugins.has(name.toLowerCase());
   }
 
-  /** Checks if a plugin name contains the substring */
   public hasPluginContaining(term: string): boolean {
     const lowered = term.toLowerCase();
     for (const name of this.plugins.keys()) {
@@ -115,7 +120,6 @@ export class CapabilityRegistry {
     return false;
   }
 
-  /** Determines the appropriate execution strategy for a feature */
   public getStrategy(feature: FeatureType): ExecutionStrategy {
     switch (feature) {
       case "lyrics":
@@ -129,11 +133,17 @@ export class CapabilityRegistry {
         return "client";
 
       case "groups":
-        if (this.isNodeLink) return "native";
-        return "client";
-
       case "fading":
+      case "crossfade":
+      case "tape":
+      case "mix":
+      case "chapters":
+      case "meaning":
+        return this.isNodeLink ? "native" : "client";
+
+      case "voicereceive":
         if (this.isNodeLink) return "native";
+        if (this.hasPluginContaining("voice-receive")) return "plugin";
         return "client";
 
       case "highpass":

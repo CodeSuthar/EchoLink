@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { Connectors } from "../../src/connectors/index.ts";
 import { EchoLink } from "../../src/index.ts";
 import { Player } from "../../src/structures/Player.ts";
 import { DEFAULT_PLAYER_LIFECYCLE_OPTIONS } from "../../src/typings/options.ts";
@@ -14,9 +15,9 @@ function createMockManager(managerOptions: Record<string, unknown> = {}) {
   });
 
   return {
-    clientUserId: "bot-123",
+    clientId: "bot-123",
     options: {
-      sendToShard: vi.fn(),
+      send: vi.fn(),
       ...managerOptions,
     },
     players: new Map(),
@@ -367,25 +368,36 @@ describe("Player Lifecycle State Transitions & Events", () => {
     );
   });
 
-  it("should automatically resolve occupancy from channel.members collection excluding bots", async () => {
-    const manager = createMockManager();
-    const node = createMockNode();
-    const player = new Player(manager as any, node as any, {
-      guildId: "guild-1",
-      voiceChannelId: "channel-1",
-      pauseOnEmpty: true,
-    });
-
+  it("should automatically resolve occupancy from connector channel.members excluding bots", async () => {
     const mockMembers = new Map([
       ["bot-123", { id: "bot-123", user: { bot: true } }],
       ["bot-456", { id: "bot-456", user: { bot: true } }],
       ["user-789", { id: "user-789", user: { bot: false } }],
     ]);
 
-    (player as any)._voiceChannel = {
-      id: "channel-1",
-      members: mockMembers,
+    const mockClient = {
+      user: { id: "bot-123" },
+      isReady: () => true,
+      on: vi.fn(),
+      channels: { cache: new Map([["channel-1", { id: "channel-1", members: mockMembers }]]) },
+      guilds: { cache: new Map() },
     };
+
+    const connector = new Connectors.DiscordJS(mockClient);
+    const manager = new EchoLink({
+      nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "node-occ-1" }],
+      connector,
+    });
+    const node = manager.nodes.get("node-occ-1");
+    if (!node) throw new Error("node missing");
+    node.connected = true;
+    node.sessionId = "s-occ-1";
+
+    const player = manager.createPlayer({
+      guildId: "guild-1",
+      voiceChannelId: "channel-1",
+      pauseOnEmpty: true,
+    });
 
     // 1 human listener present -> isEmpty should be false
     await player.updateVoiceChannelOccupancy();
@@ -395,16 +407,10 @@ describe("Player Lifecycle State Transitions & Events", () => {
     mockMembers.delete("user-789");
     await player.updateVoiceChannelOccupancy();
     expect(player.isEmpty).toBe(true);
+    await manager.destroy();
   });
 
-  it("should automatically resolve occupancy from guild.voiceStates.cache fallback", async () => {
-    const manager = createMockManager();
-    const node = createMockNode();
-    const player = new Player(manager as any, node as any, {
-      guildId: "guild-1",
-      voiceChannelId: "channel-1",
-    });
-
+  it("should automatically resolve occupancy from connector guild.voiceStates.cache fallback", async () => {
     const voiceStatesCache = new Map([
       ["bot-123", { channelId: "channel-1", id: "bot-123", member: { user: { bot: true } } }],
       ["human-1", { channelId: "channel-1", id: "human-1", member: { user: { bot: false } } }],
@@ -414,10 +420,30 @@ describe("Player Lifecycle State Transitions & Events", () => {
       ],
     ]);
 
-    (player as any)._guild = {
-      id: "guild-1",
-      voiceStates: { cache: voiceStatesCache },
+    const mockClient = {
+      user: { id: "bot-123" },
+      isReady: () => true,
+      on: vi.fn(),
+      channels: { cache: new Map() },
+      guilds: {
+        cache: new Map([["guild-1", { id: "guild-1", voiceStates: { cache: voiceStatesCache } }]]),
+      },
     };
+
+    const connector = new Connectors.DiscordJS(mockClient);
+    const manager = new EchoLink({
+      nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "node-occ-2" }],
+      connector,
+    });
+    const node = manager.nodes.get("node-occ-2");
+    if (!node) throw new Error("node missing");
+    node.connected = true;
+    node.sessionId = "s-occ-2";
+
+    const player = manager.createPlayer({
+      guildId: "guild-1",
+      voiceChannelId: "channel-1",
+    });
 
     await player.updateVoiceChannelOccupancy();
     expect(player.isEmpty).toBe(false);
@@ -426,24 +452,40 @@ describe("Player Lifecycle State Transitions & Events", () => {
     voiceStatesCache.delete("human-1");
     await player.updateVoiceChannelOccupancy();
     expect(player.isEmpty).toBe(true);
+    await manager.destroy();
   });
 
   it("should respect includeBots at Manager level and allow Player overrides across all resolution paths", async () => {
-    const manager = createMockManager({ includeBots: true });
-    const node = createMockNode();
-
-    // 1. Inherits includeBots: true from manager
-    const inheritedPlayer = new Player(manager as any, node as any, {
-      guildId: "guild-1",
-      voiceChannelId: "channel-1",
-    });
-    expect(inheritedPlayer.includeBots).toBe(true);
-
     const members = new Map([
       ["bot-123", { id: "bot-123", user: { bot: true } }], // self (always ignored)
       ["other-bot", { id: "other-bot", user: { bot: true } }],
     ]);
-    (inheritedPlayer as any)._voiceChannel = { id: "channel-1", members };
+
+    const mockClient = {
+      user: { id: "bot-123" },
+      isReady: () => true,
+      on: vi.fn(),
+      channels: { cache: new Map([["channel-1", { id: "channel-1", members }]]) },
+      guilds: { cache: new Map() },
+    };
+
+    const connector = new Connectors.DiscordJS(mockClient);
+    const manager = new EchoLink({
+      nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "node-occ-3" }],
+      includeBots: true,
+      connector,
+    });
+    const node = manager.nodes.get("node-occ-3");
+    if (!node) throw new Error("node missing");
+    node.connected = true;
+    node.sessionId = "s-occ-3";
+
+    // 1. Inherits includeBots: true from manager
+    const inheritedPlayer = manager.createPlayer({
+      guildId: "guild-1",
+      voiceChannelId: "channel-1",
+    });
+    expect(inheritedPlayer.includeBots).toBe(true);
 
     // Other bot keeps channel occupied when includeBots: true
     await inheritedPlayer.updateVoiceChannelOccupancy();
@@ -467,7 +509,7 @@ describe("Player Lifecycle State Transitions & Events", () => {
     expect(inheritedPlayer.isEmpty).toBe(false);
 
     // 2. Player creation override takes precedence over manager includeBots: true
-    const explicitExcludePlayer = new Player(manager as any, node as any, {
+    const explicitExcludePlayer = manager.createPlayer({
       guildId: "guild-2",
       voiceChannelId: "channel-2",
       includeBots: false,
@@ -480,9 +522,10 @@ describe("Player Lifecycle State Transitions & Events", () => {
     explicitExcludePlayer.includeBots = true;
     await explicitExcludePlayer.updateVoiceChannelOccupancy();
     expect(explicitExcludePlayer.isEmpty).toBe(false);
+    await manager.destroy();
   });
 
-  it("invalidates cached voiceChannel, clears stale members, and re-evaluates occupancy on channel move", async () => {
+  it("clears stale voiceChannelMembers and re-evaluates occupancy on channel move", async () => {
     const homeMembers = new Map<string, any>([["bot-1", { id: "bot-1", user: { bot: true } }]]);
     const destMembers = new Map<string, any>([
       ["bot-1", { id: "bot-1", user: { bot: true } }],
@@ -494,6 +537,8 @@ describe("Player Lifecycle State Transitions & Events", () => {
 
     const client = {
       user: { id: "bot-1" },
+      isReady: () => true,
+      on: vi.fn(),
       guilds: {
         cache: new Map([
           [
@@ -518,9 +563,11 @@ describe("Player Lifecycle State Transitions & Events", () => {
       },
     };
 
-    const manager = new EchoLink(client, {
+    const manager = new EchoLink({
       nodes: [{ host: "127.0.0.1", port: 2333, password: "pw", identifier: "node-1" }],
-      sendToShard: vi.fn(),
+      clientId: "bot-1",
+      send: vi.fn(),
+      connector: new Connectors.DiscordJS(client),
     });
 
     try {
@@ -546,9 +593,6 @@ describe("Player Lifecycle State Transitions & Events", () => {
       player.connected = true;
       player.playing = true;
 
-      await player.resolveChannels();
-      expect(player.voiceChannel).toBe(vcHome);
-
       // Simulate empty home channel
       await player.updateVoiceChannelOccupancy();
       expect(player.isEmpty).toBe(true);
@@ -565,8 +609,6 @@ describe("Player Lifecycle State Transitions & Events", () => {
       });
 
       expect(player.voiceChannelId).toBe("vc-dest");
-      // voiceChannel getter must NOT return cached vcHome
-      expect(player.voiceChannel).toBe(vcDest);
       expect(moveEvents.length).toBe(1);
       expect(moveEvents[0].oldVoiceChannelId).toBe("vc-home");
       expect(moveEvents[0].newVoiceChannelId).toBe("vc-dest");
@@ -588,7 +630,7 @@ describe("Player Lifecycle State Transitions & Events", () => {
       client.channels.cache.set("vc-third", vcThird as any);
 
       player.setVoiceChannelId("vc-third");
-      expect(player.voiceChannel).toBe(vcThird);
+      expect(player.voiceChannelId).toBe("vc-third");
       await player.updateVoiceChannelOccupancy();
       expect(player.isEmpty).toBe(false);
       expect(player.paused).toBe(false);

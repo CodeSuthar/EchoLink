@@ -7,13 +7,13 @@ description: Automated skipping of non-music segments, sponsorships, intros, and
 
 Many music videos on YouTube contain extended sketches, dialogues, sponsorship segments, and channel intros before or after the actual music.
 
-EchoLink integrates directly with the **SponsorBlock API**, automatically detecting and seeking past non-music segments so your Discord listeners experience continuous, uninterrupted music.
+EchoLink integrates directly with **NodeLink's native SponsorBlock API** (`GET`/`PATCH`/`POST`/`DELETE .../sponsorblock`) and falls back to `sponsor.ajay.app` on non-NodeLink servers, automatically detecting and seeking past non-music segments so your Discord listeners experience continuous, uninterrupted music.
 
 ---
 
 ## 🚀 Enabling SponsorBlock
 
-You can enable SponsorBlock for an active player by calling `player.setSponsorBlock()` with an array of category identifiers:
+You can enable SponsorBlock for an active player by calling `player.setSponsorBlock()` with either an array of category identifiers or a full `SponsorBlockConfig` object (`categories`, `actionTypes`, `skipMarginMs`):
 
 ::: code-group
 
@@ -24,13 +24,12 @@ const { usePlayer } = require("echolink.js");
 const player = usePlayer(interaction.guildId);
 
 // Skip sponsors, non-music video scenes, intros, and outros
-await player?.setSponsorBlock([
-  "sponsor",
-  "music_offtopic",
-  "intro",
-  "outro",
-  "selfpromo",
-]);
+await player?.setSponsorBlock({
+  enabled: true,
+  categories: ["sponsor", "music_offtopic", "intro", "outro", "selfpromo"],
+  actionTypes: ["skip", "mute"],
+  skipMarginMs: 250,
+});
 ```
 
 ```typescript [TypeScript]
@@ -47,7 +46,7 @@ if (player) {
     "outro",
     "selfpromo",
   ];
-  await player.setSponsorBlock(categories);
+  await player.setSponsorBlock({ enabled: true, categories, actionTypes: ["skip"] });
 }
 ```
 

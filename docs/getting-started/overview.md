@@ -145,7 +145,7 @@ const sameQueue: Queue | undefined = samePlayer?.queue;
 ```
 :::
 
-> **Not Recommended:** Attaching the Manager instance directly to your Discord client using `client.manager = manager` is not recommended, as it may introduce circular object references and cause `JSON.stringify()` or inspection errors. Prefer exporting and importing `manager` or using EchoLink's [Access Hooks](/api/hooks.md).
+> **Tip — `client.manager` & Hooks:** Because EchoLink `v1.1.0` has a strictly client-free core, attaching `client.manager = manager` introduces zero circular object references (`JSON.stringify()` and inspection work cleanly). You can also export and import `manager` directly or use EchoLink's [Access Hooks](/api/hooks.md).
 
 ### 6. Extensible Class Architecture
 When you need custom properties, database synchronization, or custom logging on your players or queues, you can directly subclass EchoLink's exported classes:
@@ -168,7 +168,7 @@ class CustomPlayer extends Player {
 }
 
 // Pass your custom class directly into ManagerOptions
-const manager = new EchoLink(client, {
+const manager = new EchoLink({
   nodes: [{ host: "localhost", port: 2333, password: "youshallnotpass" }],
   connector: new Connectors.DiscordJS(client),
   structures: {

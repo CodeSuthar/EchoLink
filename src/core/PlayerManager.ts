@@ -1,8 +1,8 @@
 /**
  * EchoLink - Player Manager
  *
- * Manages active player lifecycles across all Discord guilds.
- * Handles optimal node routing, custom class instantiation, and lifecycle event dispatch.
+ * Manages active player lifecycles across guilds with dependency-injected
+ * custom subclasses via `options.structures`.
  */
 
 import { Filters } from "../structures/Filters.ts";
@@ -11,7 +11,6 @@ import { Queue } from "../structures/Queue.ts";
 import type { IManager, IPlayer, IQueue } from "../typings/contracts.ts";
 import type { PlayerCreateOptions } from "../typings/options.ts";
 import { MiniMap } from "../utils/MiniMap.ts";
-import { Structure } from "../utils/Structure.ts";
 
 export class PlayerManager<TPlayer extends IPlayer = IPlayer> extends MiniMap<string, TPlayer> {
   public readonly manager: IManager;
@@ -21,39 +20,28 @@ export class PlayerManager<TPlayer extends IPlayer = IPlayer> extends MiniMap<st
     this.manager = manager;
   }
 
-  /** Returns all active players as an array */
+  /** Returns all active players as an array. */
   public get all(): TPlayer[] {
     return [...this.values()];
   }
 
-  /** Alias for .all */
-  public get toArray(): TPlayer[] {
-    return this.all;
-  }
-
-  /** Returns all players currently playing audio */
+  /** Returns all players currently playing audio. */
   public get playingPlayers(): TPlayer[] {
     return this.all.filter((p) => p.playing);
   }
 
-  /** Returns all idle players not currently playing audio */
+  /** Returns all idle players not currently playing audio. */
   public get idlePlayers(): TPlayer[] {
     return this.all.filter((p) => !p.playing);
   }
 
-  /** Returns all players that are currently paused */
+  /** Returns all players that are currently paused. */
   public get pausedPlayers(): TPlayer[] {
     return this.all.filter((p) => p.paused);
   }
 
-  /** Self-reference for backwards compatibility with libraries accessing .players.players */
-  public get players(): this {
-    return this;
-  }
-
   /**
-   * Creates or retrieves a player for the specified guild.
-   * If a custom Player class is supplied via options.structures.Player, it is instantiated.
+   * Creates or retrieves an existing player for the specified guild.
    */
   public create(options: PlayerCreateOptions): TPlayer {
     if (
@@ -67,6 +55,7 @@ export class PlayerManager<TPlayer extends IPlayer = IPlayer> extends MiniMap<st
     }
     if (
       options.voiceChannelId !== undefined &&
+      options.voiceChannelId !== null &&
       (typeof options.voiceChannelId !== "string" || options.voiceChannelId.trim().length === 0)
     ) {
       throw new TypeError(
@@ -75,6 +64,7 @@ export class PlayerManager<TPlayer extends IPlayer = IPlayer> extends MiniMap<st
     }
     if (
       options.textChannelId !== undefined &&
+      options.textChannelId !== null &&
       (typeof options.textChannelId !== "string" || options.textChannelId.trim().length === 0)
     ) {
       throw new TypeError(
@@ -101,7 +91,7 @@ export class PlayerManager<TPlayer extends IPlayer = IPlayer> extends MiniMap<st
       return existing;
     }
 
-    const nodeManager = (this.manager as any).nodes;
+    const nodeManager = this.manager.nodes;
     let targetNode = options.node ? nodeManager.get(options.node) : null;
 
     if (!targetNode) {
@@ -118,56 +108,56 @@ export class PlayerManager<TPlayer extends IPlayer = IPlayer> extends MiniMap<st
       );
     }
 
-    const structures = (this.manager as any).options?.structures;
-    const CustomPlayer = structures?.Player ?? Structure.get("Player");
-    const CustomQueue = structures?.Queue ?? Structure.get("Queue");
-    const CustomFilters = structures?.Filters ?? Structure.get("Filters");
+    const structures = (this.manager as { options?: { structures?: Record<string, any> } }).options
+      ?.structures;
+    const CustomPlayer = structures?.Player;
+    const CustomQueue = structures?.Queue;
+    const CustomFilters = structures?.Filters;
 
     let playerInstance: TPlayer;
 
     if (CustomPlayer && CustomPlayer !== Player) {
-      // Allow custom player constructor
       playerInstance = new CustomPlayer(this.manager, targetNode, options);
     } else {
-      let queueInstance: IQueue | undefined;
-      const queueOptions = (this.manager as any).options?.queueOptions;
+      const queueOptions = (this.manager as { options?: { queueOptions?: unknown } }).options
+        ?.queueOptions;
 
-      if (CustomQueue && CustomQueue !== Queue) {
-        queueInstance = new CustomQueue(undefined as any, queueOptions);
-      }
+      const queueInstance: IQueue | undefined =
+        CustomQueue && CustomQueue !== Queue
+          ? new CustomQueue(undefined as any, queueOptions)
+          : undefined;
 
-      let filtersInstance: Filters | undefined;
-      if (CustomFilters && CustomFilters !== Filters) {
-        filtersInstance = new CustomFilters(undefined as any);
-      }
+      const filtersInstance: Filters | undefined =
+        CustomFilters && CustomFilters !== Filters
+          ? new CustomFilters(undefined as any)
+          : undefined;
 
       playerInstance = new Player(
         this.manager,
         targetNode,
         options,
-        queueInstance ?? new Queue(undefined as any, queueOptions),
+        queueInstance ?? new Queue(undefined as any, queueOptions as any),
         filtersInstance ?? new Filters(undefined as any),
       ) as unknown as TPlayer;
     }
 
-    // Assign player back references if created without it
-    if ((playerInstance.queue as any)?.player === undefined) {
-      (playerInstance.queue as any).player = playerInstance;
+    if ((playerInstance.queue as { player?: unknown })?.player === undefined) {
+      (playerInstance.queue as { player?: unknown }).player = playerInstance;
     }
-    if ((playerInstance.filters as any)?.player === undefined) {
-      (playerInstance.filters as any).player = playerInstance;
+    if ((playerInstance.filters as { player?: unknown })?.player === undefined) {
+      (playerInstance.filters as { player?: unknown }).player = playerInstance;
     }
 
     this.set(options.guildId, playerInstance);
-    (this.manager as any).emit?.("playerCreate", playerInstance);
+    (this.manager as { _seedPlayerOccupancy?: (player: TPlayer) => void })._seedPlayerOccupancy?.(
+      playerInstance,
+    );
+    (this.manager as { emit?: Function }).emit?.("playerCreate", playerInstance);
 
     return playerInstance;
   }
 
-  /**
-   * Destroys the player for a given guild and cleans up audio resources.
-   * Returns true if a player was found and destroyed, false otherwise.
-   */
+  /** Destroys the player for a given guild and frees node resources. */
   public async destroy(guildId: string, reason = "destroyed"): Promise<boolean> {
     const player = this.get(guildId);
     if (!player) return false;
@@ -177,9 +167,7 @@ export class PlayerManager<TPlayer extends IPlayer = IPlayer> extends MiniMap<st
     return true;
   }
 
-  /**
-   * Destroys all active players and clears the collection.
-   */
+  /** Gracefully destroys all active players and clears the collection. */
   public override async clear(): Promise<void> {
     if (this.size === 0) return;
     const playersToDestroy = [...this.values()];
@@ -187,16 +175,11 @@ export class PlayerManager<TPlayer extends IPlayer = IPlayer> extends MiniMap<st
     super.clear();
   }
 
-  /**
-   * Alias for clear() to gracefully destroy all players.
-   */
   public async destroyAll(): Promise<void> {
     await this.clear();
   }
 
-  /**
-   * Returns all active players currently hosted on a specific node.
-   */
+  /** Returns all active players currently hosted on a specific node. */
   public filterByNode(nodeIdentifier: string): TPlayer[] {
     return [...this.values()].filter((p) => p.node.identifier === nodeIdentifier);
   }
